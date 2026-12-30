@@ -30,6 +30,7 @@
         <button id="newBtn">New</button>
         <button id="listBtn">List Saves</button>
         <button id="saveBtn">Save (S)</button>
+        <button id="checkUniqueBtn" type="button">Check Unique</button>
         <button id="saveCatalogBtn">Save Catalog</button>
         <button id="loadBtn">Load (L)</button>
       </div>
@@ -39,9 +40,10 @@
         </div>
         <aside id="hintPanel" class="hint-panel" aria-live="polite"></aside>
       </div>
+      <div id="uniquenessPanel" class="uniqueness-panel" aria-live="polite">Uniqueness: not checked</div>
       <div class="help">
         <strong>Keys:</strong> Arrow keys move cursor • Space = fill • X or Del = empty
-        • S = save • L = load
+        • S = save • L = load • Amber cells show cells that vary if ambiguous
       </div>
     </div>
 
@@ -77,6 +79,10 @@
             Clue
             <textarea id="saveClue" rows="3" placeholder="Puzzle clue" required></textarea>
           </label>
+          <label class="checkbox-row">
+            <input id="saveAgonDat" type="checkbox" checked />
+            <span>Also save Agon .dat version</span>
+          </label>
           <div class="dialog-actions">
             <button type="submit">Save</button>
             <button type="button" id="cancelSaveDialog" class="secondary">Cancel</button>
@@ -104,6 +110,7 @@
       </div>
     </div>
 
+    <script src="solver.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

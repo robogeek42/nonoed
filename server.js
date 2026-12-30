@@ -127,7 +127,23 @@ app.post('/catalog', express.json(), (req, res) => {
   });
 });
 
-// binary save endpoint: POST /save?name=filename
+// Convert the editor .bin format (0 = empty, 1 = filled) to the Agon puzzle
+// format (1 = filled, 2 = crossed/empty). Mirrors conv_bin_to_agon.c.
+function binBufferToAgon(buffer) {
+  if (!buffer || buffer.length === 0) return Buffer.alloc(0);
+  const out = Buffer.alloc(buffer.length);
+  out[0] = buffer[0];
+  for (let i = 1; i < buffer.length; i++) {
+    switch (buffer[i]) {
+      case 0: out[i] = 2; break;
+      case 1: out[i] = 1; break;
+      default: out[i] = 0; break;
+    }
+  }
+  return out;
+}
+
+// binary save endpoint: POST /save?name=filename[&agon=1]
 app.post('/save', express.raw({ type: 'application/octet-stream', limit: '50mb' }), (req, res) => {
   const name = req.query.name || (req.body && req.body.name);
   if (!name) return res.status(400).json({ error: 'missing name' });
@@ -136,7 +152,19 @@ app.post('/save', express.raw({ type: 'application/octet-stream', limit: '50mb' 
   if (req.is('application/octet-stream')){
     fs.writeFile(file, req.body, (err) => {
       if (err) return res.status(500).json({ error: 'failed to save' });
-      res.json({ ok: true, file: safe });
+
+      const wantAgon = req.query.agon === '1' || req.query.agon === 'true';
+      if (!wantAgon) {
+        return res.json({ ok: true, file: safe });
+      }
+
+      const baseName = path.basename(safe, path.extname(safe));
+      const datName = baseName + '.dat';
+      const datFile = path.join(SAVES_DIR, datName);
+      fs.writeFile(datFile, binBufferToAgon(req.body), (err2) => {
+        if (err2) return res.status(500).json({ error: 'failed to save Agon .dat' });
+        res.json({ ok: true, file: safe, datFile: datName });
+      });
     });
   } else {
     // fallback: JSON body

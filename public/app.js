@@ -4,6 +4,9 @@ const ctx = canvas.getContext('2d');
 const sizeSelect = document.getElementById('sizeSelect');
 const newBtn = document.getElementById('newBtn');
 const saveBtn = document.getElementById('saveBtn');
+const checkUniqueBtn = document.getElementById('checkUniqueBtn');
+const uniquenessPanel = document.getElementById('uniquenessPanel');
+const saveAgonDat = document.getElementById('saveAgonDat');
 const loadBtn = document.getElementById('loadBtn');
 const listBtn = document.getElementById('listBtn');
 const saveCatalogBtn = document.getElementById('saveCatalogBtn');
@@ -36,6 +39,9 @@ let cursor = { x: 0, y: 0 };
 let loadedFileName = 'No file loaded';
 let currentCatalogName = 'puzzles.txt';
 let currentCatalogEntries = [];
+let uniqueCheck = { status: 'unchecked' };
+let uniqueWorker = null;
+let uniqueRequestId = 0;
 
 // states: 0 = empty, 1 = filled
 
@@ -100,6 +106,140 @@ function renderHintPanel(){
   hintPanel.appendChild(summary);
 }
 
+function clearUniqueCheck(){
+  if (uniqueWorker) {
+    uniqueWorker.terminate();
+    uniqueWorker = null;
+  }
+  uniqueRequestId++;
+  if (checkUniqueBtn) checkUniqueBtn.disabled = false;
+  uniqueCheck = { status: 'unchecked' };
+}
+
+function computeDiffCells(solutions){
+  if (!solutions || solutions.length < 2) return [];
+  const n = solutions[0].length;
+  const cells = [];
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const first = solutions[0][y][x];
+      for (let i = 1; i < solutions.length; i++) {
+        if (solutions[i][y][x] !== first) {
+          cells.push([x, y]);
+          break;
+        }
+      }
+    }
+  }
+  return cells;
+}
+
+function renderUniquenessPanel(){
+  if (!uniquenessPanel) return;
+  const u = uniqueCheck || { status: 'unchecked' };
+  uniquenessPanel.className = 'uniqueness-panel';
+
+  if (u.status === 'running') {
+    uniquenessPanel.classList.add('running');
+    uniquenessPanel.textContent = 'Uniqueness: checking…';
+    return;
+  }
+  if (u.status === 'unique') {
+    uniquenessPanel.classList.add('unique');
+    uniquenessPanel.textContent = 'Uniqueness: UNIQUE (' + N + '×' + N + ', ' + Math.round(u.elapsedMs || 0) + ' ms)';
+    return;
+  }
+  if (u.status === 'ambiguous') {
+    uniquenessPanel.classList.add('ambiguous');
+    const count = Array.isArray(u.solutions) ? u.solutions.length : 0;
+    const cells = Array.isArray(u.diffCells) ? u.diffCells : [];
+    let text = 'Uniqueness: AMBIGUOUS — at least ' + count + ' solutions (' + N + '×' + N + ', ' + Math.round(u.elapsedMs || 0) + ' ms)';
+    if (cells.length) {
+      text += '\n' + cells.length + ' differing cell(s) highlighted in amber (row, col): ';
+      text += cells.slice(0, 120).map(([x, y]) => '(' + (y + 1) + ',' + (x + 1) + ')').join(', ');
+      if (cells.length > 120) text += ', …';
+    }
+    uniquenessPanel.textContent = text;
+    return;
+  }
+  if (u.status === 'timeout') {
+    uniquenessPanel.classList.add('timeout');
+    uniquenessPanel.textContent = 'Uniqueness: TIMEOUT after ' + Math.round(u.elapsedMs || 0) + ' ms — the search may be too large to check quickly.';
+    return;
+  }
+  if (u.status === 'none') {
+    uniquenessPanel.classList.add('error');
+    uniquenessPanel.textContent = 'Uniqueness: NO SOLUTION found.';
+    return;
+  }
+  if (u.status === 'error') {
+    uniquenessPanel.classList.add('error');
+    uniquenessPanel.textContent = 'Uniqueness: ERROR — ' + (u.message || 'solver failed');
+    return;
+  }
+  uniquenessPanel.textContent = 'Uniqueness: not checked';
+}
+
+function runUniquenessCheck(){
+  if (uniqueWorker) {
+    uniqueWorker.terminate();
+    uniqueWorker = null;
+  }
+  const id = ++uniqueRequestId;
+  uniqueCheck = { status: 'running' };
+  if (checkUniqueBtn) checkUniqueBtn.disabled = true;
+  renderUniquenessPanel();
+
+  const timeoutMs = 10000;
+  const worker = new Worker('solver-worker.js');
+  uniqueWorker = worker;
+
+  const watchdog = setTimeout(() => {
+    if (uniqueRequestId !== id) return;
+    worker.terminate();
+    uniqueWorker = null;
+    if (checkUniqueBtn) checkUniqueBtn.disabled = false;
+    uniqueCheck = { status: 'timeout', elapsedMs: timeoutMs, solutions: [] };
+    draw();
+  }, timeoutMs + 1000);
+
+  worker.onmessage = (event) => {
+    if (uniqueRequestId !== id || !event.data || event.data.id !== id) return;
+    clearTimeout(watchdog);
+    worker.terminate();
+    uniqueWorker = null;
+    if (checkUniqueBtn) checkUniqueBtn.disabled = false;
+    const result = event.data;
+    if (result.status === 'ambiguous' && Array.isArray(result.solutions)) {
+      result.diffCells = computeDiffCells(result.solutions);
+    }
+    uniqueCheck = result;
+    draw();
+  };
+
+  worker.onerror = (event) => {
+    if (uniqueRequestId !== id) return;
+    clearTimeout(watchdog);
+    worker.terminate();
+    uniqueWorker = null;
+    if (checkUniqueBtn) checkUniqueBtn.disabled = false;
+    uniqueCheck = {
+      status: 'error',
+      message: event.message || 'worker failed to load or run',
+      solutions: [],
+      elapsedMs: 0
+    };
+    draw();
+  };
+
+  worker.postMessage({
+    id,
+    grid: board.map((row) => row.slice()),
+    maxSolutions: 2,
+    timeoutMs
+  });
+}
+
 function draw(){
   resizeCanvas();
   ctx.clearRect(0,0,canvas.width,canvas.height);
@@ -122,6 +262,14 @@ function draw(){
         ctx.fillStyle = '#fff';
         ctx.fillRect(px,py,cell,cell);
       }
+    }
+  }
+
+  // highlight cells that vary between alternate solutions
+  if (uniqueCheck.status === 'ambiguous' && Array.isArray(uniqueCheck.diffCells)) {
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.55)';
+    for (const [x, y] of uniqueCheck.diffCells) {
+      ctx.fillRect(x * cell, y * cell, cell, cell);
     }
   }
 
@@ -172,6 +320,7 @@ function draw(){
   ctx.strokeRect(cursor.x*cell + 1, cursor.y*cell + 1, cell-2, cell-2);
 
   renderHintPanel();
+  renderUniquenessPanel();
 }
 
 function clampCursor(){
@@ -197,6 +346,7 @@ function clampCursor(){
   
   // toggle on click between filled and empty
   if(x>=0 && x<N && y>=0 && y<N){
+    clearUniqueCheck();
     board[y][x] = board[y][x] === 1 ? 0 : 1;
     draw();
   }
@@ -210,8 +360,10 @@ canvas.addEventListener('keydown', (e)=>{
   else if(key === 'ArrowUp'){ cursor.y--; clampCursor(); e.preventDefault(); draw(); }
   else if(key === 'ArrowDown'){ cursor.y++; clampCursor(); e.preventDefault(); draw(); }
   else if(key === ' '){ // space -> fill
+    clearUniqueCheck();
     board[cursor.y][cursor.x] = 1; e.preventDefault(); draw();
   } else if(key === 'x' || key === 'X' || key === 'Delete'){
+    clearUniqueCheck();
     board[cursor.y][cursor.x] = 0; draw();
   } else if(key === 's' || key === 'S'){
     e.preventDefault(); doSave();
@@ -223,6 +375,7 @@ canvas.addEventListener('keydown', (e)=>{
 // UI buttons
 newBtn.addEventListener('click', ()=>{
   N = parseInt(sizeSelect.value,10);
+  clearUniqueCheck();
   board = createBoard(N);
   cursor = {x:0,y:0};
   draw();
@@ -230,12 +383,14 @@ newBtn.addEventListener('click', ()=>{
 
 sizeSelect.addEventListener('change', ()=>{
   N = parseInt(sizeSelect.value,10);
+  clearUniqueCheck();
   board = createBoard(N);
   cursor = {x:0,y:0};
   draw();
 });
 
 saveBtn.addEventListener('click', openSaveDialog);
+if (checkUniqueBtn) checkUniqueBtn.addEventListener('click', runUniquenessCheck);
 loadBtn.addEventListener('click', doLoad);
 closeLoadDialog.addEventListener('click', () => { loadDialog.classList.add('hidden'); });
 closeSaveDialog.addEventListener('click', closeSaveDialogUi);
@@ -262,7 +417,8 @@ saveForm.addEventListener('submit', async (e) => {
   const title = saveTitle.value.trim();
   const clue = saveClue.value.trim();
   if (!filename || !title || !clue) return;
-  await savePuzzle(filename, title, clue);
+  const alsoAgon = saveAgonDat ? saveAgonDat.checked : true;
+  await savePuzzle(filename, title, clue, alsoAgon);
   closeSaveDialogUi();
 });
 
@@ -424,6 +580,7 @@ async function openSaveDialog(){
   saveFilename.value = generatePuzzleFilename();
   saveTitle.value = '';
   saveClue.value = '';
+  if (saveAgonDat) saveAgonDat.checked = true;
   saveDialog.classList.remove('hidden');
 }
 
@@ -442,7 +599,7 @@ function closeCatalogDialogUi(){
   catalogForm.reset();
 }
 
-async function savePuzzle(filename, title, clue){
+async function savePuzzle(filename, title, clue, alsoAgon){
   const normalized = filename.endsWith('.bin') ? filename : filename + '.bin';
   const buf = new ArrayBuffer(1 + N * N);
   const bytes = new Uint8Array(buf);
@@ -454,8 +611,11 @@ async function savePuzzle(filename, title, clue){
     }
   }
 
-  const res = await fetch('/save?name=' + encodeURIComponent(normalized), { method: 'POST', headers: {'Content-Type':'application/octet-stream'}, body: bytes });
+  const saveUrl = '/save?name=' + encodeURIComponent(normalized) + (alsoAgon ? '&agon=1' : '');
+  const res = await fetch(saveUrl, { method: 'POST', headers: {'Content-Type':'application/octet-stream'}, body: bytes });
   if (!res.ok) { alert('Save failed'); return; }
+  const saveResult = await res.json().catch(() => null);
+  if (!saveResult || !saveResult.ok) { alert('Save failed'); return; }
   const cat = await fetch('/catalog', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ filename: normalized, title, clue, size: N, catalog: currentCatalogName }) });
   const result = await cat.json();
   if (!result || !result.ok) { alert('Catalog update failed'); return; }
@@ -463,7 +623,7 @@ async function savePuzzle(filename, title, clue){
   await refreshCatalogFiles();
   await refreshCatalogCount();
   setLoadedFileName(normalized);
-  alert('Saved: ' + normalized);
+  alert('Saved: ' + normalized + (saveResult.datFile ? ' and ' + saveResult.datFile : ''));
 }
 
 async function exportCatalog(name){
@@ -520,6 +680,7 @@ function parseAndLoad(buffer){
   const size = bytes[0];
   const payload = bytes.subarray(1);
   if (payload.length < size * size) { alert('Invalid file size'); return; }
+  clearUniqueCheck();
   N = size; sizeSelect.value = String(N);
   board = createBoard(N);
   let idx = 0;
