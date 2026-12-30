@@ -38,3 +38,25 @@ npm install
 npm start
 # then open http://localhost:3002
 ```
+
+### Access from a phone / another device on the LAN (WSL)
+
+When nonoed runs in WSL, Windows only forwards `localhost` on `[::1]`, so other
+devices on the Wi-Fi can't connect directly. With `npm start` running in WSL,
+start the Windows-side LAN proxy:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File \\wsl.localhost\Ubuntu\home\assif\nonoed\start-lan-proxy.ps1
+```
+
+Then open `http://<Windows-PC-LAN-IP>:3002/` on the phone (for example
+`http://192.168.1.199:3002/`). The proxy can also be run directly from
+Windows:
+
+```powershell
+node \\wsl.localhost\Ubuntu\home\assif\nonoed\tools\lan-proxy.js
+```
+
+The proxy listens on `0.0.0.0:3002` and forwards to the WSL localhost relay on
+`[::1]:3002`. It relies on Windows Firewall allowing Node.js inbound
+connections (on a Private or Public network).
