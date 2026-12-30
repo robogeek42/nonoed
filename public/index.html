@@ -1,0 +1,109 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>nonoed — Nonogram editor</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <h1>nonoed — Nonogram editor</h1>
+      <div id="loadedFileLabel" class="loaded-file-label">No file loaded</div>
+      <div class="catalog-bar">
+        <span id="currentCatalogLabel" class="catalog-name-label">Current catalog: puzzles.txt</span>
+        <label class="catalog-select-wrap">
+          <span>Catalog</span>
+          <select id="catalogSelect"></select>
+        </label>
+        <button id="loadCatalogBtn" type="button" class="secondary">Load catalog</button>
+      </div>
+      <div id="catalogCountLabel" class="catalog-count-label">Catalog: 0 puzzles</div>
+      <div class="controls">
+        <label>Size: <select id="sizeSelect">
+          <option value="10">10×10</option>
+          <option value="15">15×15</option>
+          <option value="20">20×20</option>
+          <option value="25">25×25</option>
+          <option value="30">30×30</option>
+        </select></label>
+        <button id="newBtn">New</button>
+        <button id="listBtn">List Saves</button>
+        <button id="saveBtn">Save (S)</button>
+        <button id="saveCatalogBtn">Save Catalog</button>
+        <button id="loadBtn">Load (L)</button>
+      </div>
+      <div class="editor-layout">
+        <div id="gridWrap" class="grid-wrap">
+          <canvas id="grid" width="720" height="720" tabindex="0"></canvas>
+        </div>
+        <aside id="hintPanel" class="hint-panel" aria-live="polite"></aside>
+      </div>
+      <div class="help">
+        <strong>Keys:</strong> Arrow keys move cursor • Space = fill • X or Del = empty
+        • S = save • L = load
+      </div>
+    </div>
+
+    <div id="loadDialog" class="modal hidden" aria-modal="true" role="dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2>Choose a save file</h2>
+          <button id="closeLoadDialog" class="close-btn" type="button">×</button>
+        </div>
+        <div id="saveList" class="save-list"></div>
+      </div>
+    </div>
+
+    <div id="saveDialog" class="modal hidden" aria-modal="true" role="dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2>Save puzzle</h2>
+          <button id="closeSaveDialog" class="close-btn" type="button">×</button>
+        </div>
+        <form id="saveForm" class="save-form">
+          <label>
+            Filename
+            <div class="filename-row">
+              <input id="saveFilename" type="text" placeholder="puzzle.bin" required />
+              <button type="button" id="generateNameBtn" class="secondary">Generate</button>
+            </div>
+          </label>
+          <label>
+            Title
+            <input id="saveTitle" type="text" placeholder="Puzzle title" required />
+          </label>
+          <label>
+            Clue
+            <textarea id="saveClue" rows="3" placeholder="Puzzle clue" required></textarea>
+          </label>
+          <div class="dialog-actions">
+            <button type="submit">Save</button>
+            <button type="button" id="cancelSaveDialog" class="secondary">Cancel</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="catalogDialog" class="modal hidden" aria-modal="true" role="dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2>Save catalog</h2>
+          <button id="closeCatalogDialog" class="close-btn" type="button">×</button>
+        </div>
+        <form id="catalogForm" class="save-form">
+          <label>
+            Catalog filename
+            <input id="catalogFilename" type="text" value="puzzles.txt" required />
+          </label>
+          <div class="dialog-actions">
+            <button type="submit">Export catalog</button>
+            <button type="button" id="cancelCatalogDialog" class="secondary">Cancel</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>
