@@ -29,6 +29,9 @@ The toolbar below the main controls provides:
 - **Fill** — click an area to flood-fill the connected matching region with the
   selected paint colour (black fills an empty region; background clears a filled
   region).
+- **Undo** (`Ctrl+Z` or Undo button) — reverts the last edit. A drag stroke,
+  shape, fill, paste or Clear Selected counts as one step. Undo history resets
+  when creating or loading a board.
 
 Editing with any tool clears the current uniqueness-check result.
 

@@ -154,6 +154,7 @@ canvas{background:var(--bg);display:block;border:1px solid #ddd;outline:none;use
   background: #e2e8f0;
   color: #0f172a;
 }
+.secondary:disabled{opacity:0.5;cursor:default}
 
 .run-list{
   display: flex;

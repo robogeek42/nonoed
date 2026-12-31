@@ -20,6 +20,7 @@ const deselectBtn = document.getElementById('deselectBtn');
 const shapeOutlineToggle = document.getElementById('shapeOutline');
 const paintBlackRadio = document.getElementById('paintBlack');
 const paintBackgroundRadio = document.getElementById('paintBackground');
+const undoBtn = document.getElementById('undoBtn');
 const loadBtn = document.getElementById('loadBtn');
 const listBtn = document.getElementById('listBtn');
 const saveCatalogBtn = document.getElementById('saveCatalogBtn');
@@ -63,6 +64,8 @@ let dragState = null;
 let shapeOutline = false;
 let paintValue = 1;
 let toolMessage = 'Draw: click or drag to paint black cells.';
+const MAX_UNDO = 100;
+let undoStack = [];
 
 // states: 0 = empty, 1 = filled
 
@@ -510,6 +513,35 @@ function clearSelectionState(){
   dragState = null;
 }
 
+function updateUndoButton(){
+  if (undoBtn) undoBtn.disabled = undoStack.length === 0;
+}
+
+function pushUndo(){
+  undoStack.push(board.map((row) => row.slice()));
+  if (undoStack.length > MAX_UNDO) undoStack.shift();
+  updateUndoButton();
+}
+
+function resetUndoHistory(){
+  undoStack = [];
+  updateUndoButton();
+}
+
+function undoLastAction(){
+  if (!undoStack.length) {
+    setToolMessage('Nothing to undo.');
+    return;
+  }
+  board = undoStack.pop();
+  dragState = null;
+  clearUniqueCheck();
+  updateUndoButton();
+  setToolMessage('Undid last action.');
+  draw();
+  canvas.focus();
+}
+
 function eventToCell(e, clamp){
   const rect = canvas.getBoundingClientRect();
   const scaleX = rect.width ? canvas.width / rect.width : 1;
@@ -569,6 +601,17 @@ function pasteClipboard(){
   }
   const destX = cursor.x;
   const destY = cursor.y;
+  let changes = 0;
+  for (let y = 0; y < clipboard.height; y++) {
+    for (let x = 0; x < clipboard.width; x++) {
+      const tx = destX + x;
+      const ty = destY + y;
+      if (tx < 0 || tx >= N || ty < 0 || ty >= N) continue;
+      const val = clipboard.cells[y][x] ? 1 : 0;
+      if (board[ty][tx] !== val) changes++;
+    }
+  }
+  if (changes > 0) pushUndo();
   clearUniqueCheck();
   let pasted = 0;
   for (let y = 0; y < clipboard.height; y++) {
@@ -592,6 +635,16 @@ function clearSelected(){
     setToolMessage('Select a rectangle first.');
     return;
   }
+  let hasFilled = false;
+  for (let y = selection.y0; y <= selection.y1 && !hasFilled; y++) {
+    for (let x = selection.x0; x <= selection.x1; x++) {
+      if (board[y][x] !== 0) {
+        hasFilled = true;
+        break;
+      }
+    }
+  }
+  if (hasFilled) pushUndo();
   clearUniqueCheck();
   let cleared = 0;
   for (let y = selection.y0; y <= selection.y1; y++) {
@@ -617,8 +670,12 @@ function finishDrag(){
     const h = selection.y1 - selection.y0 + 1;
     setToolMessage('Selected ' + w + '×' + h + ' area at row ' + (selection.y0 + 1) + ', col ' + (selection.x0 + 1) + '.');
   } else if (d.tool === 'square' || d.tool === 'circle') {
-    clearUniqueCheck();
     const cells = getShapeCells(d.tool, d.startX, d.startY, d.curX, d.curY);
+    const hasChange = cells.some(([x, y]) =>
+      x >= 0 && x < N && y >= 0 && y < N && board[y][x] !== paintValue
+    );
+    if (hasChange) pushUndo();
+    clearUniqueCheck();
     for (const [x, y] of cells) {
       if (x >= 0 && x < N && y >= 0 && y < N) board[y][x] = paintValue;
     }
@@ -658,6 +715,8 @@ canvas.addEventListener('mousedown', (e)=>{
     setToolMessage('Drag to draw a ' + currentTool + '.');
     draw();
   } else if (currentTool === 'fill') {
+    const hasChange = board[p.y][p.x] !== paintValue;
+    if (hasChange) pushUndo();
     clearUniqueCheck();
     const count = floodFill(p.x, p.y, paintValue);
     setToolMessage(
@@ -667,8 +726,10 @@ canvas.addEventListener('mousedown', (e)=>{
     );
     draw();
   } else {
-    clearUniqueCheck();
     const drawValue = paintValue;
+    const changed = board[p.y][p.x] !== drawValue;
+    if (changed) pushUndo();
+    clearUniqueCheck();
     board[p.y][p.x] = drawValue;
     dragState = {
       tool: 'draw',
@@ -678,7 +739,8 @@ canvas.addEventListener('mousedown', (e)=>{
       lastY: p.y,
       curX: p.x,
       curY: p.y,
-      drawValue
+      drawValue,
+      undoPushed: changed
     };
     setToolMessage('Draw: dragging paints ' + (drawValue ? 'black' : 'background') + ' cells.');
     draw();
@@ -686,8 +748,9 @@ canvas.addEventListener('mousedown', (e)=>{
   e.preventDefault();
 });
 
-function drawLineCells(x0, y0, x1, y1, value){
+function lineCells(x0, y0, x1, y1){
   // Bresenham line so fast mouse movement doesn't leave gaps.
+  const cells = [];
   let dx = Math.abs(x1 - x0);
   let dy = Math.abs(y1 - y0);
   let sx = x0 < x1 ? 1 : -1;
@@ -696,12 +759,13 @@ function drawLineCells(x0, y0, x1, y1, value){
   let x = x0;
   let y = y0;
   while (true) {
-    if (x >= 0 && x < N && y >= 0 && y < N) board[y][x] = value;
+    if (x >= 0 && x < N && y >= 0 && y < N) cells.push([x, y]);
     if (x === x1 && y === y1) break;
     const e2 = 2 * err;
     if (e2 > -dy) { err -= dy; x += sx; }
     if (e2 < dx) { err += dx; y += sy; }
   }
+  return cells;
 }
 
 canvas.addEventListener('mousemove', (e)=>{
@@ -709,7 +773,15 @@ canvas.addEventListener('mousemove', (e)=>{
   const p = eventToCell(e, true);
   if (dragState.tool === 'draw') {
     if (p.x !== dragState.lastX || p.y !== dragState.lastY) {
-      drawLineCells(dragState.lastX, dragState.lastY, p.x, p.y, dragState.drawValue);
+      const cells = lineCells(dragState.lastX, dragState.lastY, p.x, p.y);
+      const hasChange = cells.some(([x, y]) => board[y][x] !== dragState.drawValue);
+      if (hasChange) {
+        if (!dragState.undoPushed) {
+          pushUndo();
+          dragState.undoPushed = true;
+        }
+        for (const [x, y] of cells) board[y][x] = dragState.drawValue;
+      }
       dragState.lastX = p.x;
       dragState.lastY = p.y;
       cursor.x = p.x;
@@ -732,7 +804,10 @@ window.addEventListener('mouseup', ()=>{
 canvas.addEventListener('keydown', (e)=>{
   const key = e.key;
   const ctrl = e.ctrlKey || e.metaKey;
-  if (ctrl && (key === 'c' || key === 'C')) {
+  if (ctrl && (key === 'z' || key === 'Z')) {
+    e.preventDefault();
+    undoLastAction();
+  } else if (ctrl && (key === 'c' || key === 'C')) {
     e.preventDefault();
     copySelection();
   } else if (ctrl && (key === 'v' || key === 'V')) {
@@ -753,14 +828,21 @@ canvas.addEventListener('keydown', (e)=>{
   } else if (key === 'ArrowDown') {
     cursor.y++; clampCursor(); e.preventDefault(); draw();
   } else if (key === ' ') { // space -> fill
-    clearUniqueCheck();
-    board[cursor.y][cursor.x] = 1; e.preventDefault(); draw();
+    if (board[cursor.y][cursor.x] !== 1) {
+      pushUndo();
+      clearUniqueCheck();
+      board[cursor.y][cursor.x] = 1;
+    }
+    e.preventDefault(); draw();
   } else if (key === 'x' || key === 'X' || key === 'Delete') {
     if (selection) {
       clearSelected();
     } else {
-      clearUniqueCheck();
-      board[cursor.y][cursor.x] = 0;
+      if (board[cursor.y][cursor.x] !== 0) {
+        pushUndo();
+        clearUniqueCheck();
+        board[cursor.y][cursor.x] = 0;
+      }
       draw();
     }
     e.preventDefault();
@@ -814,6 +896,11 @@ if (shapeOutlineToggle) {
     canvas.focus();
   });
 }
+if (undoBtn) {
+  undoBtn.addEventListener('click', () => {
+    undoLastAction();
+  });
+}
 function setPaintValue(value){
   paintValue = value ? 1 : 0;
   if (paintBlackRadio) paintBlackRadio.checked = paintValue === 1;
@@ -830,6 +917,7 @@ newBtn.addEventListener('click', ()=>{
   N = parseInt(sizeSelect.value,10);
   clearUniqueCheck();
   clearSelectionState();
+  resetUndoHistory();
   loadedCatalogEntry = null;
   setLoadedFileName('No file loaded');
   board = createBoard(N);
@@ -841,6 +929,7 @@ sizeSelect.addEventListener('change', ()=>{
   N = parseInt(sizeSelect.value,10);
   clearUniqueCheck();
   clearSelectionState();
+  resetUndoHistory();
   loadedCatalogEntry = null;
   setLoadedFileName('No file loaded');
   board = createBoard(N);
@@ -1198,6 +1287,7 @@ function parseAndLoad(buffer){
   if (payload.length < size * size) { alert('Invalid file size'); return; }
   clearUniqueCheck();
   clearSelectionState();
+  resetUndoHistory();
   N = size; sizeSelect.value = String(N);
   board = createBoard(N);
   let idx = 0;
