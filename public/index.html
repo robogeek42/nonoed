@@ -40,7 +40,23 @@
         <button type="button" class="tool-btn" data-tool="select">Select</button>
         <button type="button" class="tool-btn" data-tool="square">Square</button>
         <button type="button" class="tool-btn" data-tool="circle">Circle</button>
+        <label class="tool-option" title="Square and Circle draw an outline instead of a filled shape">
+          <input id="shapeOutline" type="checkbox" />
+          <span>Outline shapes</span>
+        </label>
         <button type="button" class="tool-btn" data-tool="fill">Fill</button>
+        <span class="tool-separator"></span>
+        <span class="tool-label">Paint:</span>
+        <label class="tool-option" title="Draw, shapes and fill use black (filled cells)">
+          <input id="paintBlack" type="radio" name="paintColour" value="1" checked />
+          <span class="colour-swatch swatch-black"></span>
+          <span>Black</span>
+        </label>
+        <label class="tool-option" title="Draw, shapes and fill use the background colour (empty cells)">
+          <input id="paintBackground" type="radio" name="paintColour" value="0" />
+          <span class="colour-swatch swatch-background"></span>
+          <span>Background</span>
+        </label>
         <span class="tool-separator"></span>
         <button type="button" id="copySelectionBtn" class="secondary">Copy</button>
         <button type="button" id="pasteBtn" class="secondary">Paste</button>

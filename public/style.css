@@ -18,6 +18,11 @@ body{font-family: system-ui,Segoe UI,Roboto,Helvetica,Arial; background:#f3f4f6;
 .tool-btn:hover{background:#eef6ff;border-color:#8bbcf7}
 .tool-btn.active{background:#2563eb;color:#fff;border-color:#1d4ed8;font-weight:700}
 .tool-separator{width:1px;align-self:stretch;background:#cbd5e1;margin:0 4px}
+.tool-option{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:600;color:#334155;margin:0 2px;cursor:pointer}
+.tool-option input{width:auto;margin:0}
+.colour-swatch{display:inline-block;width:12px;height:12px;border:1px solid #64748b;border-radius:2px;vertical-align:middle}
+.swatch-black{background:#000}
+.swatch-background{background:#fff}
 .tool-status{min-height:20px;margin:0 0 8px 2px;font-size:13px;color:#334155}
 .editor-layout{display:flex;align-items:flex-start;gap:16px}
 .grid-wrap{padding-right:12px}

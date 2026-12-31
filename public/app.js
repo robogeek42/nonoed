@@ -17,6 +17,9 @@ const copySelectionBtn = document.getElementById('copySelectionBtn');
 const pasteBtn = document.getElementById('pasteBtn');
 const clearSelectionBtn = document.getElementById('clearSelectionBtn');
 const deselectBtn = document.getElementById('deselectBtn');
+const shapeOutlineToggle = document.getElementById('shapeOutline');
+const paintBlackRadio = document.getElementById('paintBlack');
+const paintBackgroundRadio = document.getElementById('paintBackground');
 const loadBtn = document.getElementById('loadBtn');
 const listBtn = document.getElementById('listBtn');
 const saveCatalogBtn = document.getElementById('saveCatalogBtn');
@@ -57,7 +60,9 @@ let currentTool = 'draw';
 let selection = null;
 let clipboard = null;
 let dragState = null;
-let toolMessage = 'Draw: click a cell to toggle it.';
+let shapeOutline = false;
+let paintValue = 1;
+let toolMessage = 'Draw: click or drag to paint black cells.';
 
 // states: 0 = empty, 1 = filled
 
@@ -292,7 +297,7 @@ function draw(){
   // shape preview while dragging
   if (dragState && (dragState.tool === 'square' || dragState.tool === 'circle')) {
     const previewCells = getShapeCells(dragState.tool, dragState.startX, dragState.startY, dragState.curX, dragState.curY);
-    ctx.fillStyle = 'rgba(59, 130, 246, 0.35)';
+    ctx.fillStyle = paintValue ? 'rgba(59, 130, 246, 0.35)' : 'rgba(239, 68, 68, 0.30)';
     for (const [x, y] of previewCells) {
       if (x >= 0 && x < N && y >= 0 && y < N) ctx.fillRect(x * cell, y * cell, cell, cell);
     }
@@ -401,15 +406,22 @@ function getActiveSelection(){
   return selection;
 }
 
-function getShapeCells(tool, x0, y0, x1, y1){
+function getShapeCells(tool, x0, y0, x1, y1, outline){
   const r = normalizeRect(x0, y0, x1, y1);
-  const cells = [];
+  if (typeof outline === 'undefined') outline = shapeOutline;
+
   if (tool === 'square') {
+    const cells = [];
     for (let y = r.y0; y <= r.y1; y++) {
-      for (let x = r.x0; x <= r.x1; x++) cells.push([x, y]);
+      for (let x = r.x0; x <= r.x1; x++) {
+        if (!outline || x === r.x0 || x === r.x1 || y === r.y0 || y === r.y1) {
+          cells.push([x, y]);
+        }
+      }
     }
     return cells;
   }
+
   if (tool === 'circle') {
     const width = r.x1 - r.x0 + 1;
     const height = r.y1 - r.y0 + 1;
@@ -417,24 +429,47 @@ function getShapeCells(tool, x0, y0, x1, y1){
     const cy = r.y0 + height / 2;
     const rx = width / 2;
     const ry = height / 2;
+    const filled = [];
+    const inShape = new Set();
     for (let y = r.y0; y <= r.y1; y++) {
       for (let x = r.x0; x <= r.x1; x++) {
         const nx = ((x + 0.5) - cx) / rx;
         const ny = ((y + 0.5) - cy) / ry;
-        if (nx * nx + ny * ny <= 1.0001) cells.push([x, y]);
+        if (nx * nx + ny * ny <= 1.0001) {
+          filled.push([x, y]);
+          inShape.add(x + ',' + y);
+        }
       }
     }
+    if (!outline) return filled;
+    const outlineCells = [];
+    for (const [x, y] of filled) {
+      let isEdge = false;
+      for (let dy = -1; dy <= 1 && !isEdge; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          if (!inShape.has((x + dx) + ',' + (y + dy))) {
+            isEdge = true;
+            break;
+          }
+        }
+      }
+      if (isEdge) outlineCells.push([x, y]);
+    }
+    return outlineCells;
   }
-  return cells;
+  return [];
 }
 
 function toolInstruction(tool){
+  const style = shapeOutline ? 'outline' : 'filled';
+  const colour = paintValue ? 'black' : 'background';
   switch (tool) {
     case 'select': return 'Select: drag to select a rectangle, then Copy, Paste or Clear Selected.';
-    case 'square': return 'Square: drag to draw a filled rectangle/square.';
-    case 'circle': return 'Circle: drag to draw a filled ellipse/circle.';
-    case 'fill': return 'Fill: click an empty enclosed area to flood-fill it black.';
-    default: return 'Draw: click a cell to toggle it.';
+    case 'square': return 'Square: drag to draw a ' + style + ' ' + colour + ' rectangle/square.';
+    case 'circle': return 'Circle: drag to draw a ' + style + ' ' + colour + ' ellipse/circle.';
+    case 'fill': return 'Fill: click an area to flood-fill it with ' + colour + '.';
+    default: return 'Draw: click or drag to paint ' + colour + ' cells.';
   }
 }
 
@@ -493,16 +528,16 @@ function eventToCell(e, clamp){
   return { x, y, inside };
 }
 
-function floodFill(startX, startY){
+function floodFill(startX, startY, fillValue){
   const target = board[startY][startX];
-  if (target === 1) return 0;
+  if (target === fillValue) return 0;
   const stack = [[startX, startY]];
   let count = 0;
   while (stack.length) {
     const [x, y] = stack.pop();
     if (x < 0 || x >= N || y < 0 || y >= N) continue;
     if (board[y][x] !== target) continue;
-    board[y][x] = 1;
+    board[y][x] = fillValue;
     count++;
     stack.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
   }
@@ -585,9 +620,13 @@ function finishDrag(){
     clearUniqueCheck();
     const cells = getShapeCells(d.tool, d.startX, d.startY, d.curX, d.curY);
     for (const [x, y] of cells) {
-      if (x >= 0 && x < N && y >= 0 && y < N) board[y][x] = 1;
+      if (x >= 0 && x < N && y >= 0 && y < N) board[y][x] = paintValue;
     }
-    setToolMessage('Drew ' + d.tool + ' (' + cells.length + ' cells).');
+    const style = shapeOutline ? 'outline ' : 'filled ';
+    const colour = paintValue ? 'black' : 'background';
+    setToolMessage('Drew ' + style + d.tool + ' (' + cells.length + ' cells, ' + colour + ').');
+  } else if (d.tool === 'draw') {
+    setToolMessage(toolInstruction('draw'));
   }
   draw();
 }
@@ -620,21 +659,65 @@ canvas.addEventListener('mousedown', (e)=>{
     draw();
   } else if (currentTool === 'fill') {
     clearUniqueCheck();
-    const count = floodFill(p.x, p.y);
-    setToolMessage(count > 0 ? 'Filled ' + count + ' cell(s).' : 'No empty area to fill at that cell.');
+    const count = floodFill(p.x, p.y, paintValue);
+    setToolMessage(
+      count > 0
+        ? (paintValue ? 'Filled ' : 'Cleared ') + count + ' cell(s).'
+        : (paintValue ? 'No empty area to fill at that cell.' : 'No filled area to clear at that cell.')
+    );
     draw();
   } else {
     clearUniqueCheck();
-    board[p.y][p.x] = board[p.y][p.x] ? 0 : 1;
-    setToolMessage('Toggled cell at row ' + (p.y + 1) + ', col ' + (p.x + 1) + '.');
+    const drawValue = paintValue;
+    board[p.y][p.x] = drawValue;
+    dragState = {
+      tool: 'draw',
+      startX: p.x,
+      startY: p.y,
+      lastX: p.x,
+      lastY: p.y,
+      curX: p.x,
+      curY: p.y,
+      drawValue
+    };
+    setToolMessage('Draw: dragging paints ' + (drawValue ? 'black' : 'background') + ' cells.');
     draw();
   }
   e.preventDefault();
 });
 
+function drawLineCells(x0, y0, x1, y1, value){
+  // Bresenham line so fast mouse movement doesn't leave gaps.
+  let dx = Math.abs(x1 - x0);
+  let dy = Math.abs(y1 - y0);
+  let sx = x0 < x1 ? 1 : -1;
+  let sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  let x = x0;
+  let y = y0;
+  while (true) {
+    if (x >= 0 && x < N && y >= 0 && y < N) board[y][x] = value;
+    if (x === x1 && y === y1) break;
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x += sx; }
+    if (e2 < dx) { err += dx; y += sy; }
+  }
+}
+
 canvas.addEventListener('mousemove', (e)=>{
   if (!dragState) return;
   const p = eventToCell(e, true);
+  if (dragState.tool === 'draw') {
+    if (p.x !== dragState.lastX || p.y !== dragState.lastY) {
+      drawLineCells(dragState.lastX, dragState.lastY, p.x, p.y, dragState.drawValue);
+      dragState.lastX = p.x;
+      dragState.lastY = p.y;
+      cursor.x = p.x;
+      cursor.y = p.y;
+      draw();
+    }
+    return;
+  }
   if (p.x !== dragState.curX || p.y !== dragState.curY) {
     dragState.curX = p.x;
     dragState.curY = p.y;
@@ -723,6 +806,24 @@ if (deselectBtn) {
     canvas.focus();
   });
 }
+if (shapeOutlineToggle) {
+  shapeOutlineToggle.addEventListener('change', () => {
+    shapeOutline = shapeOutlineToggle.checked;
+    toolMessage = toolInstruction(currentTool);
+    draw();
+    canvas.focus();
+  });
+}
+function setPaintValue(value){
+  paintValue = value ? 1 : 0;
+  if (paintBlackRadio) paintBlackRadio.checked = paintValue === 1;
+  if (paintBackgroundRadio) paintBackgroundRadio.checked = paintValue === 0;
+  toolMessage = toolInstruction(currentTool);
+  draw();
+  canvas.focus();
+}
+if (paintBlackRadio) paintBlackRadio.addEventListener('change', () => { if (paintBlackRadio.checked) setPaintValue(1); });
+if (paintBackgroundRadio) paintBackgroundRadio.addEventListener('change', () => { if (paintBackgroundRadio.checked) setPaintValue(0); });
 
 // UI buttons
 newBtn.addEventListener('click', ()=>{

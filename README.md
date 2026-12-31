@@ -1,6 +1,6 @@
 # nonoed — Nonogram editor
 
-Simple editor for Nonograms. Use arrow keys to move a red cursor, Space to fill a square, and `X` or `Delete` to clear a square. Clicking a cell toggles filled/empty.
+Simple editor for Nonograms. Use arrow keys to move a red cursor, Space to fill a square, and `X` or `Delete` to clear a square. Clicking or dragging with the Draw tool paints using the selected paint colour.
 
 Save with `S` (or the Save button) and load with `L` (or the Load button). Files are saved to the `saves/` folder in a compact binary format.
 
@@ -14,16 +14,21 @@ Filename extension used by default: `.bin`
 
 The toolbar below the main controls provides:
 
-- **Draw** — click a cell to toggle it filled/empty.
+- **Draw** — click or drag to paint cells with the selected paint colour.
 - **Select** — drag a rectangle over cells. With a selection you can:
   - **Copy** (`Ctrl+C`) — copy the selected pattern.
   - **Paste** (`Ctrl+V`) — paste the copied pattern with its top-left at the red
     cursor cell.
   - **Clear Selected** — set all cells in the selection to empty.
   - **Deselect** (`Esc`) — remove the selection.
-- **Square** — drag to fill a rectangular/square block.
-- **Circle** — drag to fill an ellipse/circle inside the dragged box.
-- **Fill** — click an empty area to flood-fill the connected empty region black.
+- **Square** — drag to draw a rectangular/square block.
+- **Circle** — drag to draw an ellipse/circle inside the dragged box.
+- **Outline shapes** — toggle Square/Circle between filled and outline drawing.
+- **Paint: Black / Background** — choose whether Draw, Square, Circle and Fill
+  paint black filled cells or clear cells to the white background colour.
+- **Fill** — click an area to flood-fill the connected matching region with the
+  selected paint colour (black fills an empty region; background clears a filled
+  region).
 
 Editing with any tool clears the current uniqueness-check result.
 
