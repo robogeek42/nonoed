@@ -41,6 +41,9 @@ The toolbar below the main controls provides:
 - **Undo** (`Ctrl+Z` or Undo button) — reverts the last edit. A drag stroke,
   shape, fill, paste or Clear Selected counts as one step. Undo history resets
   when creating or loading a board.
+- **Mini puzzle view** — a small live preview beside the grid showing the
+  puzzle picture without grid lines or cursor; it updates as you draw, fill,
+  paste, undo, load or create a puzzle.
 
 Editing with any tool clears the current uniqueness-check result.
 

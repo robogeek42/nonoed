@@ -1,6 +1,8 @@
 // nonoed frontend
 const canvas = document.getElementById('grid');
 const ctx = canvas.getContext('2d');
+const miniPreview = document.getElementById('miniPreview');
+const miniCtx = miniPreview ? miniPreview.getContext('2d') : null;
 const sizeSelect = document.getElementById('sizeSelect');
 const newBtn = document.getElementById('newBtn');
 const saveBtn = document.getElementById('saveBtn');
@@ -221,6 +223,29 @@ function runUniquenessCheck(){
   });
 }
 
+function renderMiniPreview(){
+  if (!miniPreview || !miniCtx) return;
+  const width = miniPreview.width;
+  const height = miniPreview.height;
+  const cellW = width / N;
+  const cellH = height / N;
+  miniCtx.imageSmoothingEnabled = false;
+  miniCtx.clearRect(0, 0, width, height);
+  miniCtx.fillStyle = '#fff';
+  miniCtx.fillRect(0, 0, width, height);
+  miniCtx.fillStyle = '#000';
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      if (board[y][x] !== 1) continue;
+      const x0 = Math.round(x * cellW);
+      const y0 = Math.round(y * cellH);
+      const x1 = Math.round((x + 1) * cellW);
+      const y1 = Math.round((y + 1) * cellH);
+      miniCtx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    }
+  }
+}
+
 function draw(){
   resizeCanvas();
   ctx.clearRect(0,0,canvas.width,canvas.height);
@@ -347,6 +372,7 @@ function draw(){
   ctx.lineWidth = 2;
   ctx.strokeRect(cursor.x*cell + 1, cursor.y*cell + 1, cell-2, cell-2);
 
+  renderMiniPreview();
   renderUniquenessPanel();
   renderToolStatus();
 }

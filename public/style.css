@@ -24,9 +24,12 @@ body{font-family: system-ui,Segoe UI,Roboto,Helvetica,Arial; background:#f3f4f6;
 .swatch-black{background:#000}
 .swatch-background{background:#fff}
 .tool-status{min-height:20px;margin:0 0 8px 2px;font-size:13px;color:#334155}
-.editor-layout{display:flex;align-items:flex-start;gap:16px}
+.editor-layout{display:flex;align-items:flex-start;flex-wrap:wrap;gap:16px}
 .grid-wrap{padding-right:12px}
 canvas{background:var(--bg);display:block;border:1px solid #ddd;outline:none;user-select:none;cursor:crosshair}
+.mini-preview-wrap{display:flex;flex-direction:column;gap:6px}
+.mini-preview-label{font-size:13px;font-weight:700;color:#334155;margin-left:2px}
+#miniPreview{width:200px;height:200px;max-width:100%;cursor:default;border-color:#cbd5e1;border-radius:4px}
 
 .uniqueness-panel{margin-top:10px;padding:10px 12px;border:1px solid #d0d7de;border-radius:8px;background:#f8fafc;font-size:13px;line-height:1.45;white-space:pre-wrap;color:#334155}
 .uniqueness-panel.unique{border-color:#86efac;background:#f0fdf4;color:#166534;font-weight:600}
