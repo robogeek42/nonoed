@@ -20,6 +20,9 @@ const deselectBtn = document.getElementById('deselectBtn');
 const shapeOutlineToggle = document.getElementById('shapeOutline');
 const paintBlackRadio = document.getElementById('paintBlack');
 const paintBackgroundRadio = document.getElementById('paintBackground');
+const rotateSelBtn = document.getElementById('rotateSelBtn');
+const flipHSelBtn = document.getElementById('flipHSelBtn');
+const flipVSelBtn = document.getElementById('flipVSelBtn');
 const undoBtn = document.getElementById('undoBtn');
 const loadBtn = document.getElementById('loadBtn');
 const listBtn = document.getElementById('listBtn');
@@ -559,6 +562,89 @@ function pasteClipboard(){
   draw();
 }
 
+function transformMatrix(matrix, kind){
+  const height = matrix.length;
+  const width = height ? matrix[0].length : 0;
+  if (!height || !width) return matrix;
+  if (kind === 'flipH') {
+    return matrix.map((row) => row.slice().reverse());
+  }
+  if (kind === 'flipV') {
+    return matrix.slice().reverse().map((row) => row.slice());
+  }
+  if (kind === 'rotate') {
+    const out = [];
+    for (let x = 0; x < width; x++) out.push(new Array(height).fill(0));
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        out[x][height - 1 - y] = matrix[y][x];
+      }
+    }
+    return out;
+  }
+  return matrix;
+}
+
+function transformLabel(kind){
+  if (kind === 'rotate') return 'Rotated';
+  if (kind === 'flipH') return 'Flipped horizontally';
+  return 'Flipped vertically';
+}
+
+function transformSelectionOrClipboard(kind){
+  if (selection) {
+    const w = selection.x1 - selection.x0 + 1;
+    const h = selection.y1 - selection.y0 + 1;
+    const input = [];
+    for (let y = selection.y0; y <= selection.y1; y++) {
+      const row = [];
+      for (let x = selection.x0; x <= selection.x1; x++) row.push(board[y][x] ? 1 : 0);
+      input.push(row);
+    }
+    const transformed = transformMatrix(input, kind);
+    const newHeight = transformed.length;
+    const newWidth = transformed[0].length;
+    let destX = selection.x0;
+    let destY = selection.y0;
+    if (destX + newWidth > N) destX = N - newWidth;
+    if (destY + newHeight > N) destY = N - newHeight;
+    destX = Math.max(0, destX);
+    destY = Math.max(0, destY);
+
+    pushUndo();
+    clearUniqueCheck();
+    // clear the old selection rectangle, then place transformed area
+    for (let y = selection.y0; y <= selection.y1; y++) {
+      for (let x = selection.x0; x <= selection.x1; x++) board[y][x] = 0;
+    }
+    for (let y = 0; y < newHeight; y++) {
+      for (let x = 0; x < newWidth; x++) {
+        board[destY + y][destX + x] = transformed[y][x];
+      }
+    }
+    selection = normalizeRect(destX, destY, destX + newWidth - 1, destY + newHeight - 1);
+    cursor.x = selection.x0;
+    cursor.y = selection.y0;
+    setToolMessage(transformLabel(kind) + ' selection (' + newWidth + '×' + newHeight + ').');
+    draw();
+    return;
+  }
+
+  if (clipboard) {
+    const transformed = transformMatrix(clipboard.cells, kind);
+    clipboard = {
+      width: transformed[0].length,
+      height: transformed.length,
+      cells: transformed.map((row) => row.slice())
+    };
+    setToolMessage(transformLabel(kind) + ' clipboard (' + clipboard.width + '×' + clipboard.height + ').');
+    renderToolStatus();
+    return;
+  }
+
+  setToolMessage('Select an area or copy a selection first.');
+}
+
 function clearSelected(){
   if (!selection) {
     setToolMessage('Select a rectangle first.');
@@ -828,6 +914,24 @@ if (shapeOutlineToggle) {
 if (undoBtn) {
   undoBtn.addEventListener('click', () => {
     undoLastAction();
+  });
+}
+if (rotateSelBtn) {
+  rotateSelBtn.addEventListener('click', () => {
+    transformSelectionOrClipboard('rotate');
+    canvas.focus();
+  });
+}
+if (flipHSelBtn) {
+  flipHSelBtn.addEventListener('click', () => {
+    transformSelectionOrClipboard('flipH');
+    canvas.focus();
+  });
+}
+if (flipVSelBtn) {
+  flipVSelBtn.addEventListener('click', () => {
+    transformSelectionOrClipboard('flipV');
+    canvas.focus();
   });
 }
 function setPaintValue(value){

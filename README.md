@@ -21,6 +21,10 @@ The toolbar below the main controls provides:
     cursor cell.
   - **Clear Selected** — set all cells in the selection to empty.
   - **Deselect** (`Esc`) — remove the selection.
+  - **Rotate 90°** — rotate the selected area clockwise in place (or rotate the
+    clipboard when nothing is selected).
+  - **Flip H / Flip V** — flip the selected area horizontally/vertically in place
+    (or flip the clipboard when nothing is selected).
 - **Square** — drag to draw a rectangular/square block.
 - **Circle** — drag to draw an ellipse/circle inside the dragged box.
 - **Outline shapes** — toggle Square/Circle between filled and outline drawing.
