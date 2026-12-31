@@ -27,11 +27,7 @@ body{font-family: system-ui,Segoe UI,Roboto,Helvetica,Arial; background:#f3f4f6;
 .editor-layout{display:flex;align-items:flex-start;gap:16px}
 .grid-wrap{padding-right:12px}
 canvas{background:var(--bg);display:block;border:1px solid #ddd;outline:none;user-select:none;cursor:crosshair}
-.hint-panel{width:150px;display:flex;flex-direction:column;gap:8px;padding-top:10px}
-.hint-panel h3{margin:0 0 6px;font-size:14px}
-.grid-summary{padding:6px 8px;border:1px solid #d0d7de;border-radius:8px;background:#f8fafc}
-.grid-summary .label{font-size:12px;color:#56637a;display:block;margin-bottom:2px}
-.grid-summary .value{font-size:28px;font-weight:700;color:#0f172a}
+
 .uniqueness-panel{margin-top:10px;padding:10px 12px;border:1px solid #d0d7de;border-radius:8px;background:#f8fafc;font-size:13px;line-height:1.45;white-space:pre-wrap;color:#334155}
 .uniqueness-panel.unique{border-color:#86efac;background:#f0fdf4;color:#166534;font-weight:600}
 .uniqueness-panel.ambiguous{border-color:#fdba74;background:#fff7ed;color:#9a3412}

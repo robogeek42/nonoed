@@ -39,7 +39,6 @@ const closeCatalogDialog = document.getElementById('closeCatalogDialog');
 const cancelCatalogDialog = document.getElementById('cancelCatalogDialog');
 const catalogForm = document.getElementById('catalogForm');
 const catalogFilename = document.getElementById('catalogFilename');
-const hintPanel = document.getElementById('hintPanel');
 const loadedFileLabel = document.getElementById('loadedFileLabel');
 const catalogCountLabel = document.getElementById('catalogCountLabel');
 const currentCatalogLabel = document.getElementById('currentCatalogLabel');
@@ -77,57 +76,8 @@ function createBoard(n){
 
 function resizeCanvas(){
   const size = Math.min(720, Math.max(360, N * 24));
-  const sidePad = 34;
-  const bottomPad = 26;
-  canvas.width = size + sidePad;
-  canvas.height = size + bottomPad;
-}
-
-function longestRunLength(values){
-  if (!values.length) return 0;
-  let current = 1;
-  let best = 1;
-  for (let i = 1; i < values.length; i++) {
-    if (values[i] === values[i - 1]) {
-      current += 1;
-      if (current > best) best = current;
-    } else {
-      current = 1;
-    }
-  }
-  return best;
-}
-
-function getRunSummary(){
-  const rowRuns = [];
-  const colRuns = [];
-
-  for (let y = 0; y < N; y++) {
-    const row = board[y];
-    rowRuns.push(longestRunLength(row));
-  }
-
-  for (let x = 0; x < N; x++) {
-    const col = [];
-    for (let y = 0; y < N; y++) col.push(board[y][x]);
-    colRuns.push(longestRunLength(col));
-  }
-
-  const rowAvg = rowRuns.reduce((sum, v) => sum + v, 0) / Math.max(1, rowRuns.length);
-  const colAvg = colRuns.reduce((sum, v) => sum + v, 0) / Math.max(1, colRuns.length);
-  const avg = (rowAvg + colAvg) / 2;
-
-  return { rowRuns, colRuns, avg };
-}
-
-function renderHintPanel(){
-  const { avg } = getRunSummary();
-  hintPanel.innerHTML = '';
-
-  const summary = document.createElement('div');
-  summary.className = 'grid-summary';
-  summary.innerHTML = '<span class="label">Avg longest run</span><span class="value">' + avg.toFixed(1) + '</span>';
-  hintPanel.appendChild(summary);
+  canvas.width = size;
+  canvas.height = size;
 }
 
 function clearUniqueCheck(){
@@ -267,12 +217,9 @@ function runUniquenessCheck(){
 function draw(){
   resizeCanvas();
   ctx.clearRect(0,0,canvas.width,canvas.height);
-  const { rowRuns, colRuns } = getRunSummary();
   const size = Math.min(720, Math.max(360, N * 24));
   const gridSize = size;
   const cell = gridSize / N;
-  const rowLabelX = gridSize + 8;
-  const colLabelY = gridSize + 18;
 
   // draw cells
   for(let y=0;y<N;y++){
@@ -342,23 +289,6 @@ function draw(){
     ctx.stroke();
   }
 
-  // draw row and column run lengths adjacent to the puzzle
-  ctx.fillStyle = '#1e293b';
-  ctx.font = '12px sans-serif';
-  ctx.textAlign = 'left';
-  for (let y = 0; y < N; y++) {
-    const label = String(rowRuns[y]);
-    const py = y * cell + cell / 2 + 4;
-    ctx.fillText(label, rowLabelX, py);
-  }
-
-  ctx.textAlign = 'center';
-  for (let x = 0; x < N; x++) {
-    const label = String(colRuns[x]);
-    const px = x * cell + cell / 2;
-    ctx.fillText(label, px, colLabelY);
-  }
-
   // selection outline and shape drag outline
   if (activeSelection) {
     const sx = activeSelection.x0 * cell;
@@ -383,7 +313,6 @@ function draw(){
   ctx.lineWidth = 2;
   ctx.strokeRect(cursor.x*cell + 1, cursor.y*cell + 1, cell-2, cell-2);
 
-  renderHintPanel();
   renderUniquenessPanel();
   renderToolStatus();
 }
@@ -1042,21 +971,6 @@ async function openLoadDialog(){
 async function listSavedFiles(){
   const res = await fetch('/saves');
   return await res.json();
-}
-
-function computeLongestRun(values){
-  if (!values.length) return 0;
-  let best = 1;
-  let run = 1;
-  for (let i = 1; i < values.length; i++) {
-    if (values[i] === values[i - 1]) {
-      run += 1;
-      if (run > best) best = run;
-    } else {
-      run = 1;
-    }
-  }
-  return best;
 }
 
 async function refreshCatalogFiles(){
