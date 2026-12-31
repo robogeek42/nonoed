@@ -34,6 +34,20 @@
         <button id="saveCatalogBtn">Save Catalog</button>
         <button id="loadBtn">Load (L)</button>
       </div>
+      <div class="tool-bar" role="toolbar" aria-label="Drawing tools">
+        <span class="tool-label">Tools:</span>
+        <button type="button" class="tool-btn active" data-tool="draw">Draw</button>
+        <button type="button" class="tool-btn" data-tool="select">Select</button>
+        <button type="button" class="tool-btn" data-tool="square">Square</button>
+        <button type="button" class="tool-btn" data-tool="circle">Circle</button>
+        <button type="button" class="tool-btn" data-tool="fill">Fill</button>
+        <span class="tool-separator"></span>
+        <button type="button" id="copySelectionBtn" class="secondary">Copy</button>
+        <button type="button" id="pasteBtn" class="secondary">Paste</button>
+        <button type="button" id="clearSelectionBtn" class="secondary">Clear Selected</button>
+        <button type="button" id="deselectBtn" class="secondary">Deselect</button>
+      </div>
+      <div id="toolStatus" class="tool-status" aria-live="polite"></div>
       <div class="editor-layout">
         <div id="gridWrap" class="grid-wrap">
           <canvas id="grid" width="720" height="720" tabindex="0"></canvas>
@@ -43,7 +57,8 @@
       <div id="uniquenessPanel" class="uniqueness-panel" aria-live="polite">Uniqueness: not checked</div>
       <div class="help">
         <strong>Keys:</strong> Arrow keys move cursor • Space = fill • X or Del = empty
-        • S = save • L = load • Amber cells show cells that vary if ambiguous
+        • S = save • L = load • Ctrl+C / Ctrl+V = copy / paste • Esc = deselect
+        • Amber cells show cells that vary if ambiguous
       </div>
     </div>
 

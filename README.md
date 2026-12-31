@@ -10,6 +10,23 @@ Binary save format:
 
 Filename extension used by default: `.bin`
 
+### Drawing tools
+
+The toolbar below the main controls provides:
+
+- **Draw** — click a cell to toggle it filled/empty.
+- **Select** — drag a rectangle over cells. With a selection you can:
+  - **Copy** (`Ctrl+C`) — copy the selected pattern.
+  - **Paste** (`Ctrl+V`) — paste the copied pattern with its top-left at the red
+    cursor cell.
+  - **Clear Selected** — set all cells in the selection to empty.
+  - **Deselect** (`Esc`) — remove the selection.
+- **Square** — drag to fill a rectangular/square block.
+- **Circle** — drag to fill an ellipse/circle inside the dragged box.
+- **Fill** — click an empty area to flood-fill the connected empty region black.
+
+Editing with any tool clears the current uniqueness-check result.
+
 ### Updating a loaded puzzle
 
 When you load an existing save and press Save, the save dialog lets you choose:

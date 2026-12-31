@@ -11,6 +11,12 @@ const saveModeSection = document.getElementById('saveModeSection');
 const saveModeUpdate = document.getElementById('saveModeUpdate');
 const saveModeNew = document.getElementById('saveModeNew');
 const saveExistingName = document.getElementById('saveExistingName');
+const toolStatus = document.getElementById('toolStatus');
+const toolButtons = Array.from(document.querySelectorAll('.tool-btn'));
+const copySelectionBtn = document.getElementById('copySelectionBtn');
+const pasteBtn = document.getElementById('pasteBtn');
+const clearSelectionBtn = document.getElementById('clearSelectionBtn');
+const deselectBtn = document.getElementById('deselectBtn');
 const loadBtn = document.getElementById('loadBtn');
 const listBtn = document.getElementById('listBtn');
 const saveCatalogBtn = document.getElementById('saveCatalogBtn');
@@ -47,6 +53,11 @@ let currentCatalogEntries = [];
 let uniqueCheck = { status: 'unchecked' };
 let uniqueWorker = null;
 let uniqueRequestId = 0;
+let currentTool = 'draw';
+let selection = null;
+let clipboard = null;
+let dragState = null;
+let toolMessage = 'Draw: click a cell to toggle it.';
 
 // states: 0 = empty, 1 = filled
 
@@ -278,6 +289,27 @@ function draw(){
     }
   }
 
+  // shape preview while dragging
+  if (dragState && (dragState.tool === 'square' || dragState.tool === 'circle')) {
+    const previewCells = getShapeCells(dragState.tool, dragState.startX, dragState.startY, dragState.curX, dragState.curY);
+    ctx.fillStyle = 'rgba(59, 130, 246, 0.35)';
+    for (const [x, y] of previewCells) {
+      if (x >= 0 && x < N && y >= 0 && y < N) ctx.fillRect(x * cell, y * cell, cell, cell);
+    }
+  }
+
+  // selection/tool drag fill
+  const activeSelection = getActiveSelection();
+  if (activeSelection) {
+    ctx.fillStyle = 'rgba(37, 99, 235, 0.18)';
+    ctx.fillRect(
+      activeSelection.x0 * cell,
+      activeSelection.y0 * cell,
+      (activeSelection.x1 - activeSelection.x0 + 1) * cell,
+      (activeSelection.y1 - activeSelection.y0 + 1) * cell
+    );
+  }
+
   // draw grid lines
   for(let i=0;i<=N;i++){
     const pos = i * cell;
@@ -319,6 +351,25 @@ function draw(){
     ctx.fillText(label, px, colLabelY);
   }
 
+  // selection outline and shape drag outline
+  if (activeSelection) {
+    const sx = activeSelection.x0 * cell;
+    const sy = activeSelection.y0 * cell;
+    const sw = (activeSelection.x1 - activeSelection.x0 + 1) * cell;
+    const sh = (activeSelection.y1 - activeSelection.y0 + 1) * cell;
+    ctx.strokeStyle = '#2563eb';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(sx + 1, sy + 1, sw - 2, sh - 2);
+  }
+  if (dragState && (dragState.tool === 'square' || dragState.tool === 'circle')) {
+    const r = normalizeRect(dragState.startX, dragState.startY, dragState.curX, dragState.curY);
+    ctx.strokeStyle = '#2563eb';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 3]);
+    ctx.strokeRect(r.x0 * cell + 1, r.y0 * cell + 1, (r.x1 - r.x0 + 1) * cell - 2, (r.y1 - r.y0 + 1) * cell - 2);
+    ctx.setLineDash([]);
+  }
+
   // draw cursor
   ctx.strokeStyle = 'red';
   ctx.lineWidth = 2;
@@ -326,6 +377,7 @@ function draw(){
 
   renderHintPanel();
   renderUniquenessPanel();
+  renderToolStatus();
 }
 
 function clampCursor(){
@@ -333,54 +385,350 @@ function clampCursor(){
   cursor.y = Math.max(0, Math.min(N-1, cursor.y));
 }
 
-// event handlers
-  canvas.addEventListener('click', (e)=>{
+function normalizeRect(x0, y0, x1, y1){
+  return {
+    x0: Math.min(x0, x1),
+    y0: Math.min(y0, y1),
+    x1: Math.max(x0, x1),
+    y1: Math.max(y0, y1)
+  };
+}
+
+function getActiveSelection(){
+  if (dragState && dragState.tool === 'select') {
+    return normalizeRect(dragState.startX, dragState.startY, dragState.curX, dragState.curY);
+  }
+  return selection;
+}
+
+function getShapeCells(tool, x0, y0, x1, y1){
+  const r = normalizeRect(x0, y0, x1, y1);
+  const cells = [];
+  if (tool === 'square') {
+    for (let y = r.y0; y <= r.y1; y++) {
+      for (let x = r.x0; x <= r.x1; x++) cells.push([x, y]);
+    }
+    return cells;
+  }
+  if (tool === 'circle') {
+    const width = r.x1 - r.x0 + 1;
+    const height = r.y1 - r.y0 + 1;
+    const cx = r.x0 + width / 2;
+    const cy = r.y0 + height / 2;
+    const rx = width / 2;
+    const ry = height / 2;
+    for (let y = r.y0; y <= r.y1; y++) {
+      for (let x = r.x0; x <= r.x1; x++) {
+        const nx = ((x + 0.5) - cx) / rx;
+        const ny = ((y + 0.5) - cy) / ry;
+        if (nx * nx + ny * ny <= 1.0001) cells.push([x, y]);
+      }
+    }
+  }
+  return cells;
+}
+
+function toolInstruction(tool){
+  switch (tool) {
+    case 'select': return 'Select: drag to select a rectangle, then Copy, Paste or Clear Selected.';
+    case 'square': return 'Square: drag to draw a filled rectangle/square.';
+    case 'circle': return 'Circle: drag to draw a filled ellipse/circle.';
+    case 'fill': return 'Fill: click an empty enclosed area to flood-fill it black.';
+    default: return 'Draw: click a cell to toggle it.';
+  }
+}
+
+function renderToolStatus(){
+  if (!toolStatus) return;
+  const parts = [toolMessage || toolInstruction(currentTool)];
+  if (selection) {
+    const w = selection.x1 - selection.x0 + 1;
+    const h = selection.y1 - selection.y0 + 1;
+    parts.push('Selection: ' + w + '×' + h + ' at row ' + (selection.y0 + 1) + ', col ' + (selection.x0 + 1) + '.');
+  }
+  if (clipboard) {
+    parts.push('Clipboard: ' + clipboard.width + '×' + clipboard.height + '.');
+  }
+  toolStatus.textContent = parts.join(' ');
+}
+
+function setToolMessage(message){
+  toolMessage = message;
+  renderToolStatus();
+}
+
+function setTool(tool){
+  currentTool = tool;
+  dragState = null;
+  toolMessage = toolInstruction(tool);
+  if (toolButtons.length) {
+    toolButtons.forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tool === tool);
+    });
+  }
+  renderToolStatus();
+  draw();
+}
+
+function clearSelectionState(){
+  selection = null;
+  dragState = null;
+}
+
+function eventToCell(e, clamp){
   const rect = canvas.getBoundingClientRect();
+  const scaleX = rect.width ? canvas.width / rect.width : 1;
+  const scaleY = rect.height ? canvas.height / rect.height : 1;
+  const relX = (e.clientX - rect.left) * scaleX;
+  const relY = (e.clientY - rect.top) * scaleY;
   const size = Math.min(720, Math.max(360, N * 24));
-  const gridSize = size;
-  const cell = gridSize / N;
-  const relX = e.clientX - rect.left;
-  const relY = e.clientY - rect.top;
-  if (relX > gridSize || relY > gridSize) {
-    canvas.focus();
+  const cell = size / N;
+  let x = Math.floor(relX / cell);
+  let y = Math.floor(relY / cell);
+  const inside = x >= 0 && x < N && y >= 0 && y < N && relX >= 0 && relY >= 0;
+  if (clamp) {
+    x = Math.max(0, Math.min(N - 1, x));
+    y = Math.max(0, Math.min(N - 1, y));
+  }
+  return { x, y, inside };
+}
+
+function floodFill(startX, startY){
+  const target = board[startY][startX];
+  if (target === 1) return 0;
+  const stack = [[startX, startY]];
+  let count = 0;
+  while (stack.length) {
+    const [x, y] = stack.pop();
+    if (x < 0 || x >= N || y < 0 || y >= N) continue;
+    if (board[y][x] !== target) continue;
+    board[y][x] = 1;
+    count++;
+    stack.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+  }
+  return count;
+}
+
+function copySelection(){
+  if (!selection) {
+    setToolMessage('Select a rectangle first.');
     return;
   }
-  const x = Math.floor(relX / cell);
-  const y = Math.floor(relY / cell);
-  if(x>=0 && x<N && y>=0 && y<N){ cursor.x = x; cursor.y = y; }
-  
-  // toggle on click between filled and empty
-  if(x>=0 && x<N && y>=0 && y<N){
+  const width = selection.x1 - selection.x0 + 1;
+  const height = selection.y1 - selection.y0 + 1;
+  const cells = [];
+  for (let y = selection.y0; y <= selection.y1; y++) {
+    const row = [];
+    for (let x = selection.x0; x <= selection.x1; x++) row.push(board[y][x] ? 1 : 0);
+    cells.push(row);
+  }
+  clipboard = { width, height, cells };
+  setToolMessage('Copied ' + width + '×' + height + ' cells.');
+  renderToolStatus();
+}
+
+function pasteClipboard(){
+  if (!clipboard) {
+    setToolMessage('Nothing copied yet. Use Select and Copy first.');
+    return;
+  }
+  const destX = cursor.x;
+  const destY = cursor.y;
+  clearUniqueCheck();
+  let pasted = 0;
+  for (let y = 0; y < clipboard.height; y++) {
+    for (let x = 0; x < clipboard.width; x++) {
+      const tx = destX + x;
+      const ty = destY + y;
+      if (tx < 0 || tx >= N || ty < 0 || ty >= N) continue;
+      board[ty][tx] = clipboard.cells[y][x] ? 1 : 0;
+      pasted++;
+    }
+  }
+  const x1 = Math.min(N - 1, destX + clipboard.width - 1);
+  const y1 = Math.min(N - 1, destY + clipboard.height - 1);
+  selection = normalizeRect(destX, destY, x1, y1);
+  setToolMessage('Pasted ' + clipboard.width + '×' + clipboard.height + ' cells at row ' + (destY + 1) + ', col ' + (destX + 1) + '.');
+  draw();
+}
+
+function clearSelected(){
+  if (!selection) {
+    setToolMessage('Select a rectangle first.');
+    return;
+  }
+  clearUniqueCheck();
+  let cleared = 0;
+  for (let y = selection.y0; y <= selection.y1; y++) {
+    for (let x = selection.x0; x <= selection.x1; x++) {
+      if (board[y][x] !== 0) cleared++;
+      board[y][x] = 0;
+    }
+  }
+  setToolMessage('Cleared ' + cleared + ' filled cell(s) in the selection.');
+  draw();
+}
+
+function finishDrag(){
+  if (!dragState) return;
+  const d = dragState;
+  dragState = null;
+
+  if (d.tool === 'select') {
+    selection = normalizeRect(d.startX, d.startY, d.curX, d.curY);
+    cursor.x = selection.x0;
+    cursor.y = selection.y0;
+    const w = selection.x1 - selection.x0 + 1;
+    const h = selection.y1 - selection.y0 + 1;
+    setToolMessage('Selected ' + w + '×' + h + ' area at row ' + (selection.y0 + 1) + ', col ' + (selection.x0 + 1) + '.');
+  } else if (d.tool === 'square' || d.tool === 'circle') {
     clearUniqueCheck();
-    board[y][x] = board[y][x] === 1 ? 0 : 1;
+    const cells = getShapeCells(d.tool, d.startX, d.startY, d.curX, d.curY);
+    for (const [x, y] of cells) {
+      if (x >= 0 && x < N && y >= 0 && y < N) board[y][x] = 1;
+    }
+    setToolMessage('Drew ' + d.tool + ' (' + cells.length + ' cells).');
+  }
+  draw();
+}
+
+// event handlers
+canvas.addEventListener('mousedown', (e)=>{
+  if (e.button !== 0) return;
+  canvas.focus();
+  const p = eventToCell(e, false);
+  if (!p.inside) {
+    if (currentTool === 'select') {
+      selection = null;
+      setToolMessage(toolInstruction(currentTool));
+      draw();
+    }
+    return;
+  }
+
+  cursor.x = p.x;
+  cursor.y = p.y;
+
+  if (currentTool === 'select') {
+    selection = null;
+    dragState = { tool: 'select', startX: p.x, startY: p.y, curX: p.x, curY: p.y };
+    setToolMessage('Drag to select a rectangle.');
+    draw();
+  } else if (currentTool === 'square' || currentTool === 'circle') {
+    dragState = { tool: currentTool, startX: p.x, startY: p.y, curX: p.x, curY: p.y };
+    setToolMessage('Drag to draw a ' + currentTool + '.');
+    draw();
+  } else if (currentTool === 'fill') {
+    clearUniqueCheck();
+    const count = floodFill(p.x, p.y);
+    setToolMessage(count > 0 ? 'Filled ' + count + ' cell(s).' : 'No empty area to fill at that cell.');
+    draw();
+  } else {
+    clearUniqueCheck();
+    board[p.y][p.x] = board[p.y][p.x] ? 0 : 1;
+    setToolMessage('Toggled cell at row ' + (p.y + 1) + ', col ' + (p.x + 1) + '.');
     draw();
   }
-  canvas.focus();
+  e.preventDefault();
+});
+
+canvas.addEventListener('mousemove', (e)=>{
+  if (!dragState) return;
+  const p = eventToCell(e, true);
+  if (p.x !== dragState.curX || p.y !== dragState.curY) {
+    dragState.curX = p.x;
+    dragState.curY = p.y;
+    draw();
+  }
+});
+
+window.addEventListener('mouseup', ()=>{
+  finishDrag();
 });
 
 canvas.addEventListener('keydown', (e)=>{
   const key = e.key;
-  if(key === 'ArrowLeft'){ cursor.x--; clampCursor(); e.preventDefault(); draw(); }
-  else if(key === 'ArrowRight'){ cursor.x++; clampCursor(); e.preventDefault(); draw(); }
-  else if(key === 'ArrowUp'){ cursor.y--; clampCursor(); e.preventDefault(); draw(); }
-  else if(key === 'ArrowDown'){ cursor.y++; clampCursor(); e.preventDefault(); draw(); }
-  else if(key === ' '){ // space -> fill
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && (key === 'c' || key === 'C')) {
+    e.preventDefault();
+    copySelection();
+  } else if (ctrl && (key === 'v' || key === 'V')) {
+    e.preventDefault();
+    pasteClipboard();
+  } else if (key === 'Escape') {
+    dragState = null;
+    selection = null;
+    setToolMessage(toolInstruction(currentTool));
+    e.preventDefault();
+    draw();
+  } else if (key === 'ArrowLeft') {
+    cursor.x--; clampCursor(); e.preventDefault(); draw();
+  } else if (key === 'ArrowRight') {
+    cursor.x++; clampCursor(); e.preventDefault(); draw();
+  } else if (key === 'ArrowUp') {
+    cursor.y--; clampCursor(); e.preventDefault(); draw();
+  } else if (key === 'ArrowDown') {
+    cursor.y++; clampCursor(); e.preventDefault(); draw();
+  } else if (key === ' ') { // space -> fill
     clearUniqueCheck();
     board[cursor.y][cursor.x] = 1; e.preventDefault(); draw();
-  } else if(key === 'x' || key === 'X' || key === 'Delete'){
-    clearUniqueCheck();
-    board[cursor.y][cursor.x] = 0; draw();
-  } else if(key === 's' || key === 'S'){
+  } else if (key === 'x' || key === 'X' || key === 'Delete') {
+    if (selection) {
+      clearSelected();
+    } else {
+      clearUniqueCheck();
+      board[cursor.y][cursor.x] = 0;
+      draw();
+    }
+    e.preventDefault();
+  } else if (key === 's' || key === 'S') {
     e.preventDefault(); doSave();
-  } else if(key === 'l' || key === 'L'){
+  } else if (key === 'l' || key === 'L') {
     e.preventDefault(); doLoad();
   }
 });
+
+if (toolButtons.length) {
+  toolButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setTool(btn.dataset.tool);
+      canvas.focus();
+    });
+  });
+}
+if (copySelectionBtn) {
+  copySelectionBtn.addEventListener('click', () => {
+    copySelection();
+    canvas.focus();
+  });
+}
+if (pasteBtn) {
+  pasteBtn.addEventListener('click', () => {
+    pasteClipboard();
+    canvas.focus();
+  });
+}
+if (clearSelectionBtn) {
+  clearSelectionBtn.addEventListener('click', () => {
+    clearSelected();
+    canvas.focus();
+  });
+}
+if (deselectBtn) {
+  deselectBtn.addEventListener('click', () => {
+    selection = null;
+    dragState = null;
+    setToolMessage(toolInstruction(currentTool));
+    draw();
+    canvas.focus();
+  });
+}
 
 // UI buttons
 newBtn.addEventListener('click', ()=>{
   N = parseInt(sizeSelect.value,10);
   clearUniqueCheck();
+  clearSelectionState();
   loadedCatalogEntry = null;
   setLoadedFileName('No file loaded');
   board = createBoard(N);
@@ -391,6 +739,7 @@ newBtn.addEventListener('click', ()=>{
 sizeSelect.addEventListener('change', ()=>{
   N = parseInt(sizeSelect.value,10);
   clearUniqueCheck();
+  clearSelectionState();
   loadedCatalogEntry = null;
   setLoadedFileName('No file loaded');
   board = createBoard(N);
@@ -747,6 +1096,7 @@ function parseAndLoad(buffer){
   const payload = bytes.subarray(1);
   if (payload.length < size * size) { alert('Invalid file size'); return; }
   clearUniqueCheck();
+  clearSelectionState();
   N = size; sizeSelect.value = String(N);
   board = createBoard(N);
   let idx = 0;
