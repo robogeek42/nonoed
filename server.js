@@ -117,13 +117,30 @@ app.post('/catalog', express.json(), (req, res) => {
 
   const target = getCatalogFilePath(catalogName);
   const entries = readCatalog(target);
-  const nextId = entries.reduce((max, row) => Math.max(max, Number(row.id) || 0), 0) + 1;
   const normalizedName = path.basename(filename).endsWith('.bin') ? path.basename(filename) : path.basename(filename) + '.bin';
-  const row = { id: nextId, size, filename: normalizedName, title, clue };
-  const updated = [...entries, row];
+
+  let row;
+  let updated;
+  if (body.update && body.id != null) {
+    const existingIndex = entries.findIndex((entry) => Number(entry.id) === Number(body.id));
+    if (existingIndex < 0) return res.status(404).json({ error: 'catalog entry not found' });
+    row = {
+      ...entries[existingIndex],
+      size,
+      filename: normalizedName,
+      title,
+      clue
+    };
+    updated = entries.map((entry, idx) => idx === existingIndex ? row : entry);
+  } else {
+    const nextId = entries.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
+    row = { id: nextId, size, filename: normalizedName, title, clue };
+    updated = [...entries, row];
+  }
+
   fs.writeFile(target, serializeCatalog(updated), 'utf8', (err) => {
     if (err) return res.status(500).json({ error: 'catalog write failed' });
-    res.json({ ok: true, entry: row });
+    res.json({ ok: true, entry: row, updated: Boolean(body.update && body.id != null) });
   });
 });
 

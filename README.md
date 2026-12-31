@@ -10,6 +10,15 @@ Binary save format:
 
 Filename extension used by default: `.bin`
 
+### Updating a loaded puzzle
+
+When you load an existing save and press Save, the save dialog lets you choose:
+
+- **Update existing file and catalog entry** — prefilled with the loaded
+  filename, title and clue, keeping the same catalog ID
+- **Save as a new file and catalog entry** — generates a new filename and adds a
+  new catalog entry, using the existing title/clue as a starting point
+
 ### Uniqueness checking
 
 Use **Check Unique** to check whether the current board is a unique nonogram

@@ -64,6 +64,17 @@
           <button id="closeSaveDialog" class="close-btn" type="button">×</button>
         </div>
         <form id="saveForm" class="save-form">
+          <div id="saveModeSection" class="save-mode hidden">
+            <div class="save-mode-title">Existing puzzle loaded</div>
+            <label class="radio-row">
+              <input id="saveModeUpdate" type="radio" name="saveMode" value="update" checked />
+              <span>Update existing file and catalog entry (<span id="saveExistingName"></span>)</span>
+            </label>
+            <label class="radio-row">
+              <input id="saveModeNew" type="radio" name="saveMode" value="new" />
+              <span>Save as a new file and catalog entry</span>
+            </label>
+          </div>
           <label>
             Filename
             <div class="filename-row">

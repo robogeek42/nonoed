@@ -7,6 +7,10 @@ const saveBtn = document.getElementById('saveBtn');
 const checkUniqueBtn = document.getElementById('checkUniqueBtn');
 const uniquenessPanel = document.getElementById('uniquenessPanel');
 const saveAgonDat = document.getElementById('saveAgonDat');
+const saveModeSection = document.getElementById('saveModeSection');
+const saveModeUpdate = document.getElementById('saveModeUpdate');
+const saveModeNew = document.getElementById('saveModeNew');
+const saveExistingName = document.getElementById('saveExistingName');
 const loadBtn = document.getElementById('loadBtn');
 const listBtn = document.getElementById('listBtn');
 const saveCatalogBtn = document.getElementById('saveCatalogBtn');
@@ -37,6 +41,7 @@ let N = parseInt(sizeSelect.value, 10);
 let board = createBoard(N);
 let cursor = { x: 0, y: 0 };
 let loadedFileName = 'No file loaded';
+let loadedCatalogEntry = null;
 let currentCatalogName = 'puzzles.txt';
 let currentCatalogEntries = [];
 let uniqueCheck = { status: 'unchecked' };
@@ -376,6 +381,8 @@ canvas.addEventListener('keydown', (e)=>{
 newBtn.addEventListener('click', ()=>{
   N = parseInt(sizeSelect.value,10);
   clearUniqueCheck();
+  loadedCatalogEntry = null;
+  setLoadedFileName('No file loaded');
   board = createBoard(N);
   cursor = {x:0,y:0};
   draw();
@@ -384,6 +391,8 @@ newBtn.addEventListener('click', ()=>{
 sizeSelect.addEventListener('change', ()=>{
   N = parseInt(sizeSelect.value,10);
   clearUniqueCheck();
+  loadedCatalogEntry = null;
+  setLoadedFileName('No file loaded');
   board = createBoard(N);
   cursor = {x:0,y:0};
   draw();
@@ -408,8 +417,11 @@ catalogSelect.addEventListener('change', async () => {
   await setCurrentCatalog(catalogSelect.value);
 });
 generateNameBtn.addEventListener('click', () => {
+  if (saveFilename.readOnly) return;
   saveFilename.value = generatePuzzleFilename();
 });
+if (saveModeUpdate) saveModeUpdate.addEventListener('change', applySaveMode);
+if (saveModeNew) saveModeNew.addEventListener('change', applySaveMode);
 
 saveForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -418,7 +430,10 @@ saveForm.addEventListener('submit', async (e) => {
   const clue = saveClue.value.trim();
   if (!filename || !title || !clue) return;
   const alsoAgon = saveAgonDat ? saveAgonDat.checked : true;
-  await savePuzzle(filename, title, clue, alsoAgon);
+  const updateExisting = loadedFileName !== 'No file loaded' &&
+    saveModeUpdate && saveModeUpdate.checked;
+  const entryToUpdate = updateExisting ? loadedCatalogEntry : null;
+  await savePuzzle(filename, title, clue, alsoAgon, entryToUpdate);
   closeSaveDialogUi();
 });
 
@@ -576,10 +591,53 @@ function getNextPuzzleId(){
   return maxId + 1;
 }
 
+function findCatalogEntryByFilename(filename){
+  if (!filename || !Array.isArray(currentCatalogEntries)) return null;
+  const lower = String(filename).toLowerCase();
+  return currentCatalogEntries.find((entry) =>
+    entry && String(entry.filename || '').toLowerCase() === lower
+  ) || null;
+}
+
+function applySaveMode(){
+  if (!loadedFileName || loadedFileName === 'No file loaded') return;
+  const updateMode = saveModeUpdate && saveModeUpdate.checked;
+  if (updateMode) {
+    saveFilename.value = loadedFileName;
+    saveFilename.readOnly = true;
+    if (generateNameBtn) generateNameBtn.disabled = true;
+    if (loadedCatalogEntry) {
+      saveTitle.value = loadedCatalogEntry.title || '';
+      saveClue.value = loadedCatalogEntry.clue || '';
+    }
+  } else {
+    saveFilename.value = generatePuzzleFilename();
+    saveFilename.readOnly = false;
+    if (generateNameBtn) generateNameBtn.disabled = false;
+  }
+}
+
 async function openSaveDialog(){
-  saveFilename.value = generatePuzzleFilename();
-  saveTitle.value = '';
-  saveClue.value = '';
+  const hasExisting = loadedFileName && loadedFileName !== 'No file loaded';
+  if (hasExisting) {
+    loadedCatalogEntry = findCatalogEntryByFilename(loadedFileName);
+    saveModeSection.classList.remove('hidden');
+    if (saveExistingName) saveExistingName.textContent = loadedFileName;
+    if (saveModeUpdate) saveModeUpdate.checked = true;
+    if (saveModeNew) saveModeNew.checked = false;
+    saveFilename.value = loadedFileName;
+    saveFilename.readOnly = true;
+    if (generateNameBtn) generateNameBtn.disabled = true;
+    saveTitle.value = loadedCatalogEntry ? (loadedCatalogEntry.title || '') : '';
+    saveClue.value = loadedCatalogEntry ? (loadedCatalogEntry.clue || '') : '';
+  } else {
+    saveModeSection.classList.add('hidden');
+    saveFilename.value = generatePuzzleFilename();
+    saveFilename.readOnly = false;
+    if (generateNameBtn) generateNameBtn.disabled = false;
+    saveTitle.value = '';
+    saveClue.value = '';
+  }
   if (saveAgonDat) saveAgonDat.checked = true;
   saveDialog.classList.remove('hidden');
 }
@@ -599,7 +657,7 @@ function closeCatalogDialogUi(){
   catalogForm.reset();
 }
 
-async function savePuzzle(filename, title, clue, alsoAgon){
+async function savePuzzle(filename, title, clue, alsoAgon, updateEntry){
   const normalized = filename.endsWith('.bin') ? filename : filename + '.bin';
   const buf = new ArrayBuffer(1 + N * N);
   const bytes = new Uint8Array(buf);
@@ -616,14 +674,21 @@ async function savePuzzle(filename, title, clue, alsoAgon){
   if (!res.ok) { alert('Save failed'); return; }
   const saveResult = await res.json().catch(() => null);
   if (!saveResult || !saveResult.ok) { alert('Save failed'); return; }
-  const cat = await fetch('/catalog', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ filename: normalized, title, clue, size: N, catalog: currentCatalogName }) });
+  const catalogBody = { filename: normalized, title, clue, size: N, catalog: currentCatalogName };
+  if (updateEntry && updateEntry.id != null) {
+    catalogBody.update = true;
+    catalogBody.id = updateEntry.id;
+  }
+  const cat = await fetch('/catalog', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(catalogBody) });
   const result = await cat.json();
   if (!result || !result.ok) { alert('Catalog update failed'); return; }
   currentCatalogEntries = await loadCatalogEntries(currentCatalogName);
   await refreshCatalogFiles();
   await refreshCatalogCount();
+  if (result.entry) loadedCatalogEntry = result.entry;
   setLoadedFileName(normalized);
-  alert('Saved: ' + normalized + (saveResult.datFile ? ' and ' + saveResult.datFile : ''));
+  const verb = catalogBody.update ? 'Updated: ' : 'Saved: ';
+  alert(verb + normalized + (saveResult.datFile ? ' and ' + saveResult.datFile : ''));
 }
 
 async function exportCatalog(name){
@@ -663,6 +728,7 @@ async function loadByName(name){
   if(!res.ok){ alert('Load failed'); return; }
   const arr = await res.arrayBuffer();
   parseAndLoad(arr);
+  loadedCatalogEntry = findCatalogEntryByFilename(name);
   setLoadedFileName(name);
 }
 

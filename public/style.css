@@ -27,6 +27,11 @@ canvas{background:var(--bg);display:block;border:1px solid #ddd;outline:none}
 .uniqueness-panel.running{border-color:#93c5fd;background:#eff6ff;color:#1d4ed8}
 .checkbox-row{flex-direction:row !important;align-items:center;gap:8px !important;font-weight:600}
 .checkbox-row input{width:auto;margin:0}
+.save-mode{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc}
+.save-mode-title{font-size:13px;font-weight:700;color:#334155}
+.radio-row{flex-direction:row !important;align-items:center;gap:8px !important;font-weight:500 !important;font-size:13px}
+.radio-row input{width:auto;margin:0}
+#saveFilename[readonly]{background:#f1f5f9;color:#475569}
 .help{margin-top:8px;color:#333;font-size:14px}
 
 .modal{
