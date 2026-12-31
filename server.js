@@ -11,6 +11,7 @@ app.use(express.urlencoded({ extended: true }));
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SAVES_DIR = path.join(__dirname, 'saves');
 const PUZZLES_FILE = path.join(__dirname, 'puzzles.txt');
+const AGON_CONFIG_FILE = path.join(__dirname, '.agon-sync.json');
 
 if (!fs.existsSync(SAVES_DIR)) fs.mkdirSync(SAVES_DIR, { recursive: true });
 
@@ -84,6 +85,53 @@ function serializeCatalog(entries){
   return lines.join('\n') + '\n';
 }
 
+function getAgonDataDir(){
+  const fromEnv = (process.env.AGON_DATA_DIR || '').trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const config = JSON.parse(fs.readFileSync(AGON_CONFIG_FILE, 'utf8'));
+    if (config && typeof config.dataDir === 'string' && config.dataDir.trim()) {
+      return config.dataDir.trim();
+    }
+  } catch (e) {
+    // No local config file; sync stays disabled until AGON_DATA_DIR or .agon-sync.json is set.
+  }
+  return '';
+}
+
+function toAgonDatName(filename){
+  const base = path.basename(String(filename || ''));
+  const ext = path.extname(base);
+  const stem = ext ? base.slice(0, -ext.length) : base;
+  return stem + '.dat';
+}
+
+// Agon's catalog reader uses plain comma-separated fields (no CSV quoting) and
+// fixed 80-byte lines, so reject values it could not read back reliably.
+function serializeAgonCatalog(entries){
+  const lines = ['' + entries.length];
+  for (const entry of entries) {
+    const fields = [
+      String(entry.id),
+      String(entry.size),
+      toAgonDatName(entry.filename),
+      String(entry.title ?? ''),
+      String(entry.clue ?? '')
+    ];
+    for (const field of fields) {
+      if (/[",\r\n]/.test(field)) {
+        throw new Error('Catalog entry #' + entry.id + ' contains a comma, quote or newline that Agon cannot read.');
+      }
+    }
+    const line = fields.join(',');
+    if (line.length > 78) {
+      throw new Error('Catalog entry #' + entry.id + ' is too long for Agon (max 78 characters per line).');
+    }
+    lines.push(line);
+  }
+  return lines.join('\n') + '\n';
+}
+
 app.get('/catalogs', (req, res) => {
   res.json(listCatalogFiles());
 });
@@ -104,6 +152,101 @@ app.post('/catalog/export', express.json(), (req, res) => {
     if (err) return res.status(500).json({ error: 'catalog export failed' });
     res.json({ ok: true, filename: path.basename(target) });
   });
+});
+
+app.post('/agon/sync', express.json(), (req, res) => {
+  const catalogName = (req.body && req.body.catalog) || 'puzzles.txt';
+  const dataDir = getAgonDataDir();
+  if (!dataDir) {
+    return res.status(400).json({
+      error: 'Agon data folder is not configured. Set AGON_DATA_DIR or create .agon-sync.json with {"dataDir": "..."}.'
+    });
+  }
+  if (!fs.existsSync(dataDir) || !fs.statSync(dataDir).isDirectory()) {
+    return res.status(400).json({ error: 'Agon data folder does not exist: ' + dataDir });
+  }
+
+  const sourcePath = getCatalogFilePath(catalogName);
+  if (!fs.existsSync(sourcePath)) {
+    return res.status(404).json({ error: 'Catalog not found: ' + catalogName });
+  }
+  const entries = readCatalog(sourcePath);
+  if (!entries.length) {
+    return res.status(400).json({ error: 'Catalog is empty: ' + catalogName });
+  }
+
+  let agonCatalog;
+  try {
+    agonCatalog = serializeAgonCatalog(entries);
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+
+  const copiedDatFiles = [];
+  const convertedBinFiles = [];
+  const unchangedDatFiles = [];
+  const missingDatFiles = [];
+
+  try {
+    for (const entry of entries) {
+      const datName = toAgonDatName(entry.filename);
+      const sourceDat = path.join(SAVES_DIR, datName);
+      const targetDat = path.join(dataDir, datName);
+      let sourceBytes = null;
+      let converted = false;
+
+      if (fs.existsSync(sourceDat)) {
+        sourceBytes = fs.readFileSync(sourceDat);
+      } else {
+        const binName = datName.replace(/\.dat$/i, '.bin');
+        const sourceBin = path.join(SAVES_DIR, binName);
+        if (fs.existsSync(sourceBin)) {
+          sourceBytes = binBufferToAgon(fs.readFileSync(sourceBin));
+          converted = true;
+        }
+      }
+
+      if (!sourceBytes) {
+        if (fs.existsSync(targetDat)) {
+          unchangedDatFiles.push(datName);
+        } else {
+          missingDatFiles.push(datName);
+        }
+        continue;
+      }
+
+      const targetBytes = fs.existsSync(targetDat) ? fs.readFileSync(targetDat) : null;
+      if (targetBytes && targetBytes.equals(sourceBytes)) {
+        unchangedDatFiles.push(datName);
+        continue;
+      }
+
+      fs.writeFileSync(targetDat, sourceBytes);
+      copiedDatFiles.push(datName);
+      if (converted) convertedBinFiles.push(datName);
+    }
+
+    const targetCatalog = path.join(dataDir, path.basename(catalogName));
+    const currentCatalog = fs.existsSync(targetCatalog) ? fs.readFileSync(targetCatalog, 'utf8') : null;
+    const catalogChanged = currentCatalog !== agonCatalog;
+    if (catalogChanged) {
+      fs.writeFileSync(targetCatalog, agonCatalog, 'utf8');
+    }
+
+    res.json({
+      ok: true,
+      catalog: catalogName,
+      target: targetCatalog,
+      entries: entries.length,
+      catalogChanged,
+      copiedDatFiles,
+      convertedBinFiles,
+      unchangedDatFiles,
+      missingDatFiles
+    });
+  } catch (e) {
+    res.status(500).json({ error: 'Agon sync failed: ' + e.message });
+  }
 });
 
 app.post('/catalog', express.json(), (req, res) => {

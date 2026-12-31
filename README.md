@@ -74,6 +74,26 @@ converting cells as follows (same as `conv_bin_to_agon.c`):
 - Editor `0` (empty) → Agon `2` (cross)
 - Editor `1` (filled) → Agon `1` (filled)
 
+### Syncing catalog and `.dat` files to Agon
+
+The **Sync to Agon** button writes the current catalog to the Agon data folder in
+Agon's format (unquoted CSV with `.dat` filenames) and copies any new or changed
+`.dat` files there. If a `.dat` is missing but its `.bin` exists, it is converted
+automatically; identical files are left untouched.
+
+Configure the Agon data folder in one of these ways:
+
+- Set the `AGON_DATA_DIR` environment variable, or
+- Create `.agon-sync.json` in the nonoed folder:
+
+```json
+{ "dataDir": "/mnt/c/Users/assif/Documents/Default Project/nono_agonc/data" }
+```
+
+Agon's catalog reader is limited to five unquoted comma-separated fields and
+80-byte lines, so titles/clues containing commas or quotes, or catalog lines
+longer than 78 characters, are rejected with an error before syncing.
+
 Run locally:
 
 ```bash

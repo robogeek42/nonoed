@@ -27,6 +27,7 @@ const undoBtn = document.getElementById('undoBtn');
 const loadBtn = document.getElementById('loadBtn');
 const listBtn = document.getElementById('listBtn');
 const saveCatalogBtn = document.getElementById('saveCatalogBtn');
+const syncAgonBtn = document.getElementById('syncAgonBtn');
 const loadDialog = document.getElementById('loadDialog');
 const saveList = document.getElementById('saveList');
 const closeLoadDialog = document.getElementById('closeLoadDialog');
@@ -1199,6 +1200,7 @@ closeCatalogDialog.addEventListener('click', closeCatalogDialogUi);
 cancelCatalogDialog.addEventListener('click', closeCatalogDialogUi);
 listBtn.addEventListener('click', openLoadDialog);
 saveCatalogBtn.addEventListener('click', openCatalogDialog);
+if (syncAgonBtn) syncAgonBtn.addEventListener('click', syncToAgon);
 loadCatalogBtn.addEventListener('click', async () => {
   if (!catalogSelect.value) return;
   await setCurrentCatalog(catalogSelect.value);
@@ -1478,6 +1480,35 @@ async function exportCatalog(name){
   await setCurrentCatalog(currentCatalogName);
   await refreshCatalogCount();
   alert('Catalog exported: ' + filename);
+}
+
+async function syncToAgon(){
+  const res = await fetch('/agon/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ catalog: currentCatalogName })
+  });
+  const result = await res.json().catch(() => null);
+  if (!res.ok || !result || !result.ok) {
+    alert((result && result.error) || 'Agon sync failed');
+    return;
+  }
+  const lines = [];
+  lines.push('Synced catalog: ' + result.entries + ' entries');
+  lines.push('Target: ' + result.target);
+  lines.push(result.catalogChanged ? 'puzzles.txt updated.' : 'puzzles.txt was already up to date.');
+  if (result.copiedDatFiles.length) {
+    lines.push('Copied/updated .dat files (' + result.copiedDatFiles.length + '): ' + result.copiedDatFiles.join(', '));
+    if (result.convertedBinFiles.length) {
+      lines.push('Converted from .bin: ' + result.convertedBinFiles.join(', '));
+    }
+  } else {
+    lines.push('No .dat files needed updating.');
+  }
+  if (result.missingDatFiles.length) {
+    lines.push('Missing .dat files (not found in saves or Agon): ' + result.missingDatFiles.join(', '));
+  }
+  alert(lines.join('\n'));
 }
 
 function arrayBufferToBase64(buffer){
