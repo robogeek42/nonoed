@@ -64,6 +64,7 @@ let selection = null;
 let clipboard = null;
 let dragState = null;
 let pendingPoints = [];
+let pendingPaint = 1;
 let hoverCell = null;
 let shapeOutline = false;
 let paintValue = 1;
@@ -252,7 +253,7 @@ function draw(){
   // shape preview while dragging
   if (dragState && (dragState.tool === 'square' || dragState.tool === 'circle')) {
     const previewCells = getShapeCells(dragState.tool, dragState.startX, dragState.startY, dragState.curX, dragState.curY);
-    ctx.fillStyle = paintValue ? 'rgba(59, 130, 246, 0.35)' : 'rgba(239, 68, 68, 0.30)';
+    ctx.fillStyle = dragState.paintValue ? 'rgba(59, 130, 246, 0.35)' : 'rgba(239, 68, 68, 0.30)';
     for (const [x, y] of previewCells) {
       if (x >= 0 && x < N && y >= 0 && y < N) ctx.fillRect(x * cell, y * cell, cell, cell);
     }
@@ -270,7 +271,7 @@ function draw(){
         previewCells = getTriangleCells(pendingPoints[0], pendingPoints[1], hoverCell, shapeOutline);
       }
     }
-    ctx.fillStyle = paintValue ? 'rgba(59, 130, 246, 0.30)' : 'rgba(239, 68, 68, 0.25)';
+    ctx.fillStyle = pendingPaint ? 'rgba(59, 130, 246, 0.30)' : 'rgba(239, 68, 68, 0.25)';
     for (const [x, y] of previewCells) {
       if (x >= 0 && x < N && y >= 0 && y < N) ctx.fillRect(x * cell, y * cell, cell, cell);
     }
@@ -510,12 +511,12 @@ function toolInstruction(tool){
   const colour = paintValue ? 'black' : 'background';
   switch (tool) {
     case 'select': return 'Select: drag to select a rectangle, then Copy, Paste or Clear Selected.';
-    case 'square': return 'Square: drag to draw a ' + style + ' ' + colour + ' rectangle/square.';
-    case 'circle': return 'Circle: drag to draw a ' + style + ' ' + colour + ' ellipse/circle.';
-    case 'triangle': return 'Triangle: click 3 points to draw a ' + style + ' ' + colour + ' triangle.';
-    case 'line': return 'Line: click 2 points to draw a ' + colour + ' line.';
-    case 'fill': return 'Fill: click an area to flood-fill it with ' + colour + '.';
-    default: return 'Draw: click or drag to paint ' + colour + ' cells.';
+    case 'square': return 'Square: drag to draw a ' + style + ' ' + colour + ' rectangle/square. Right-click or Shift = background.';
+    case 'circle': return 'Circle: drag to draw a ' + style + ' ' + colour + ' ellipse/circle. Right-click or Shift = background.';
+    case 'triangle': return 'Triangle: click 3 points to draw a ' + style + ' ' + colour + ' triangle. Shift-click starts background; right-click cancels.';
+    case 'line': return 'Line: click 2 points to draw a ' + colour + ' line. Shift-click starts background; right-click cancels.';
+    case 'fill': return 'Fill: click an area to flood-fill it with ' + colour + '. Right-click or Shift = background.';
+    default: return 'Draw: click or drag to paint ' + colour + ' cells. Right-click or Shift = background.';
   }
 }
 
@@ -542,6 +543,7 @@ function setTool(tool){
   currentTool = tool;
   dragState = null;
   pendingPoints = [];
+  pendingPaint = paintValue;
   hoverCell = null;
   toolMessage = toolInstruction(tool);
   if (toolButtons.length) {
@@ -557,6 +559,7 @@ function clearSelectionState(){
   selection = null;
   dragState = null;
   pendingPoints = [];
+  pendingPaint = paintValue;
   hoverCell = null;
 }
 
@@ -583,6 +586,7 @@ function undoLastAction(){
   board = undoStack.pop();
   dragState = null;
   pendingPoints = [];
+  pendingPaint = paintValue;
   hoverCell = null;
   clearUniqueCheck();
   updateUndoButton();
@@ -802,17 +806,18 @@ function finishDrag(){
     const h = selection.y1 - selection.y0 + 1;
     setToolMessage('Selected ' + w + '×' + h + ' area at row ' + (selection.y0 + 1) + ', col ' + (selection.x0 + 1) + '.');
   } else if (d.tool === 'square' || d.tool === 'circle') {
+    const shapePaint = (typeof d.paintValue === 'undefined') ? paintValue : d.paintValue;
     const cells = getShapeCells(d.tool, d.startX, d.startY, d.curX, d.curY);
     const hasChange = cells.some(([x, y]) =>
-      x >= 0 && x < N && y >= 0 && y < N && board[y][x] !== paintValue
+      x >= 0 && x < N && y >= 0 && y < N && board[y][x] !== shapePaint
     );
     if (hasChange) pushUndo();
     clearUniqueCheck();
     for (const [x, y] of cells) {
-      if (x >= 0 && x < N && y >= 0 && y < N) board[y][x] = paintValue;
+      if (x >= 0 && x < N && y >= 0 && y < N) board[y][x] = shapePaint;
     }
     const style = shapeOutline ? 'outline ' : 'filled ';
-    const colour = paintValue ? 'black' : 'background';
+    const colour = shapePaint ? 'black' : 'background';
     setToolMessage('Drew ' + style + d.tool + ' (' + cells.length + ' cells, ' + colour + ').');
   } else if (d.tool === 'draw') {
     setToolMessage(toolInstruction('draw'));
@@ -821,12 +826,24 @@ function finishDrag(){
 }
 
 // event handlers
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+});
+
 canvas.addEventListener('mousedown', (e)=>{
-  if (e.button !== 0) return;
+  if (e.button !== 0 && e.button !== 2) return;
+  const rightButton = e.button === 2;
+  const useBackground = rightButton || e.shiftKey;
   canvas.focus();
   const p = eventToCell(e, false);
   if (!p.inside) {
-    if (currentTool === 'select') {
+    if ((currentTool === 'triangle' || currentTool === 'line') && rightButton && pendingPoints.length) {
+      pendingPoints = [];
+      pendingPaint = paintValue;
+      hoverCell = null;
+      setToolMessage(toolInstruction(currentTool));
+      draw();
+    } else if (currentTool === 'select' && !rightButton) {
       selection = null;
       setToolMessage(toolInstruction(currentTool));
       draw();
@@ -837,40 +854,55 @@ canvas.addEventListener('mousedown', (e)=>{
   cursor.x = p.x;
   cursor.y = p.y;
 
-  if (currentTool === 'triangle') {
+  if (currentTool === 'triangle' || currentTool === 'line') {
+    if (rightButton) {
+      if (pendingPoints.length) {
+        pendingPoints = [];
+        pendingPaint = paintValue;
+        hoverCell = { x: p.x, y: p.y };
+        setToolMessage(toolInstruction(currentTool));
+        draw();
+      }
+      e.preventDefault();
+      return;
+    }
+    if (!pendingPoints.length) {
+      pendingPaint = e.shiftKey ? 0 : paintValue;
+    }
     pendingPoints.push({ x: p.x, y: p.y });
     hoverCell = { x: p.x, y: p.y };
-    if (pendingPoints.length < 3) {
-      setToolMessage('Triangle: point ' + pendingPoints.length + ' selected. Click point ' + (pendingPoints.length + 1) + '.');
+    if (currentTool === 'triangle') {
+      if (pendingPoints.length < 3) {
+        setToolMessage('Triangle: point ' + pendingPoints.length + ' selected. Click point ' + (pendingPoints.length + 1) + '.');
+        draw();
+        e.preventDefault();
+        return;
+      }
+      const outline = shapeOutline;
+      const committedPaint = pendingPaint;
+      const cells = getTriangleCells(pendingPoints[0], pendingPoints[1], pendingPoints[2], outline);
+      paintCells(cells, committedPaint);
+      pendingPoints = [];
+      pendingPaint = paintValue;
+      const style = outline ? 'outline ' : 'filled ';
+      const colour = committedPaint ? 'black' : 'background';
+      setToolMessage('Drew ' + style + 'triangle (' + cells.length + ' cells, ' + colour + ').');
       draw();
       e.preventDefault();
       return;
     }
-    const outline = shapeOutline;
-    const cells = getTriangleCells(pendingPoints[0], pendingPoints[1], pendingPoints[2], outline);
-    paintCells(cells, paintValue);
-    pendingPoints = [];
-    const style = outline ? 'outline ' : 'filled ';
-    const colour = paintValue ? 'black' : 'background';
-    setToolMessage('Drew ' + style + 'triangle (' + cells.length + ' cells, ' + colour + ').');
-    draw();
-    e.preventDefault();
-    return;
-  }
-
-  if (currentTool === 'line') {
-    pendingPoints.push({ x: p.x, y: p.y });
-    hoverCell = { x: p.x, y: p.y };
     if (pendingPoints.length < 2) {
       setToolMessage('Line: start point selected. Click end point.');
       draw();
       e.preventDefault();
       return;
     }
+    const committedPaint = pendingPaint;
     const cells = lineCells(pendingPoints[0].x, pendingPoints[0].y, pendingPoints[1].x, pendingPoints[1].y);
-    paintCells(cells, paintValue);
+    paintCells(cells, committedPaint);
     pendingPoints = [];
-    const colour = paintValue ? 'black' : 'background';
+    pendingPaint = paintValue;
+    const colour = committedPaint ? 'black' : 'background';
     setToolMessage('Drew line (' + cells.length + ' cells, ' + colour + ').');
     draw();
     e.preventDefault();
@@ -878,27 +910,33 @@ canvas.addEventListener('mousedown', (e)=>{
   }
 
   if (currentTool === 'select') {
+    if (rightButton) {
+      e.preventDefault();
+      return;
+    }
     selection = null;
     dragState = { tool: 'select', startX: p.x, startY: p.y, curX: p.x, curY: p.y };
     setToolMessage('Drag to select a rectangle.');
     draw();
   } else if (currentTool === 'square' || currentTool === 'circle') {
-    dragState = { tool: currentTool, startX: p.x, startY: p.y, curX: p.x, curY: p.y };
-    setToolMessage('Drag to draw a ' + currentTool + '.');
+    const shapePaint = useBackground ? 0 : paintValue;
+    dragState = { tool: currentTool, startX: p.x, startY: p.y, curX: p.x, curY: p.y, paintValue: shapePaint };
+    setToolMessage('Drag to draw a ' + currentTool + ' (' + (shapePaint ? 'black' : 'background') + ').');
     draw();
   } else if (currentTool === 'fill') {
-    const hasChange = board[p.y][p.x] !== paintValue;
+    const fillPaint = useBackground ? 0 : paintValue;
+    const hasChange = board[p.y][p.x] !== fillPaint;
     if (hasChange) pushUndo();
     clearUniqueCheck();
-    const count = floodFill(p.x, p.y, paintValue);
+    const count = floodFill(p.x, p.y, fillPaint);
     setToolMessage(
       count > 0
-        ? (paintValue ? 'Filled ' : 'Cleared ') + count + ' cell(s).'
-        : (paintValue ? 'No empty area to fill at that cell.' : 'No filled area to clear at that cell.')
+        ? (fillPaint ? 'Filled ' : 'Cleared ') + count + ' cell(s).'
+        : (fillPaint ? 'No empty area to fill at that cell.' : 'No filled area to clear at that cell.')
     );
     draw();
   } else {
-    const drawValue = paintValue;
+    const drawValue = useBackground ? 0 : paintValue;
     const changed = board[p.y][p.x] !== drawValue;
     if (changed) pushUndo();
     clearUniqueCheck();
@@ -1006,6 +1044,7 @@ canvas.addEventListener('keydown', (e)=>{
     dragState = null;
     selection = null;
     pendingPoints = [];
+    pendingPaint = paintValue;
     hoverCell = null;
     setToolMessage(toolInstruction(currentTool));
     e.preventDefault();
@@ -1075,6 +1114,7 @@ if (deselectBtn) {
     selection = null;
     dragState = null;
     pendingPoints = [];
+    pendingPaint = paintValue;
     hoverCell = null;
     setToolMessage(toolInstruction(currentTool));
     draw();
@@ -1116,6 +1156,7 @@ function setPaintValue(value){
   paintValue = value ? 1 : 0;
   if (paintBlackRadio) paintBlackRadio.checked = paintValue === 1;
   if (paintBackgroundRadio) paintBackgroundRadio.checked = paintValue === 0;
+  if (!pendingPoints.length) pendingPaint = paintValue;
   toolMessage = toolInstruction(currentTool);
   draw();
   canvas.focus();

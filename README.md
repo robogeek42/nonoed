@@ -32,6 +32,9 @@ The toolbar below the main controls provides:
 - **Outline shapes** — toggle Square/Circle/Triangle between filled and outline drawing.
 - **Paint: Black / Background** — choose whether Draw, Square, Circle and Fill
   paint black filled cells or clear cells to the white background colour.
+  Right-click or Shift-click/drag is a quick background-colour override for
+  Draw, Square, Circle and Fill. For Triangle/Line, Shift-click on the first
+  point starts a background-colour shape, and right-click cancels pending points.
 - **Fill** — click an area to flood-fill the connected matching region with the
   selected paint colour (black fills an empty region; background clears a filled
   region).
