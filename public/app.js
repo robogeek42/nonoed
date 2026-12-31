@@ -63,6 +63,8 @@ let currentTool = 'draw';
 let selection = null;
 let clipboard = null;
 let dragState = null;
+let pendingPoints = [];
+let hoverCell = null;
 let shapeOutline = false;
 let paintValue = 1;
 let toolMessage = 'Draw: click or drag to paint black cells.';
@@ -256,6 +258,24 @@ function draw(){
     }
   }
 
+  // line/triangle point-pick preview
+  if (!dragState && (currentTool === 'triangle' || currentTool === 'line') && pendingPoints.length && hoverCell) {
+    let previewCells = [];
+    if (currentTool === 'line' && pendingPoints.length === 1) {
+      previewCells = lineCells(pendingPoints[0].x, pendingPoints[0].y, hoverCell.x, hoverCell.y);
+    } else if (currentTool === 'triangle') {
+      if (pendingPoints.length === 1) {
+        previewCells = lineCells(pendingPoints[0].x, pendingPoints[0].y, hoverCell.x, hoverCell.y);
+      } else if (pendingPoints.length === 2) {
+        previewCells = getTriangleCells(pendingPoints[0], pendingPoints[1], hoverCell, shapeOutline);
+      }
+    }
+    ctx.fillStyle = paintValue ? 'rgba(59, 130, 246, 0.30)' : 'rgba(239, 68, 68, 0.25)';
+    for (const [x, y] of previewCells) {
+      if (x >= 0 && x < N && y >= 0 && y < N) ctx.fillRect(x * cell, y * cell, cell, cell);
+    }
+  }
+
   // selection/tool drag fill
   const activeSelection = getActiveSelection();
   if (activeSelection) {
@@ -309,6 +329,15 @@ function draw(){
     ctx.setLineDash([5, 3]);
     ctx.strokeRect(r.x0 * cell + 1, r.y0 * cell + 1, (r.x1 - r.x0 + 1) * cell - 2, (r.y1 - r.y0 + 1) * cell - 2);
     ctx.setLineDash([]);
+  }
+
+  // pending point markers for line/triangle
+  if (pendingPoints.length) {
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = 2;
+    for (const p of pendingPoints) {
+      ctx.strokeRect(p.x * cell + 2, p.y * cell + 2, cell - 4, cell - 4);
+    }
   }
 
   // draw cursor
@@ -396,6 +425,86 @@ function getShapeCells(tool, x0, y0, x1, y1, outline){
   return [];
 }
 
+function getTriangleCells(p0, p1, p2, outline){
+  if (typeof outline === 'undefined') outline = shapeOutline;
+  const ax = p0.x + 0.5, ay = p0.y + 0.5;
+  const bx = p1.x + 0.5, by = p1.y + 0.5;
+  const cx = p2.x + 0.5, cy = p2.y + 0.5;
+  const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+
+  if (Math.abs(area) < 1e-9) {
+    const unique = new Map();
+    for (const cells of [
+      lineCells(p0.x, p0.y, p1.x, p1.y),
+      lineCells(p1.x, p1.y, p2.x, p2.y),
+      lineCells(p2.x, p2.y, p0.x, p0.y)
+    ]) {
+      for (const [x, y] of cells) unique.set(x + ',' + y, [x, y]);
+    }
+    return Array.from(unique.values());
+  }
+
+  const minX = Math.max(0, Math.min(p0.x, p1.x, p2.x));
+  const maxX = Math.min(N - 1, Math.max(p0.x, p1.x, p2.x));
+  const minY = Math.max(0, Math.min(p0.y, p1.y, p2.y));
+  const maxY = Math.min(N - 1, Math.max(p0.y, p1.y, p2.y));
+
+  const filled = [];
+  const inShape = new Set();
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const px = x + 0.5;
+      const py = y + 0.5;
+      const e0 = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+      const e1 = (cx - bx) * (py - by) - (cy - by) * (px - bx);
+      const e2 = (ax - cx) * (py - cy) - (ay - cy) * (px - cx);
+      const inside = area > 0
+        ? (e0 >= -1e-9 && e1 >= -1e-9 && e2 >= -1e-9)
+        : (e0 <= 1e-9 && e1 <= 1e-9 && e2 <= 1e-9);
+      if (inside) {
+        filled.push([x, y]);
+        inShape.add(x + ',' + y);
+      }
+    }
+  }
+  if (!outline) return filled;
+
+  const outlineCells = [];
+  for (const [x, y] of filled) {
+    let isEdge = false;
+    for (let dy = -1; dy <= 1 && !isEdge; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        if (!inShape.has((x + dx) + ',' + (y + dy))) {
+          isEdge = true;
+          break;
+        }
+      }
+    }
+    if (isEdge) outlineCells.push([x, y]);
+  }
+  return outlineCells;
+}
+
+function paintCells(cells, value){
+  let changed = false;
+  for (const [x, y] of cells) {
+    if (x < 0 || x >= N || y < 0 || y >= N) continue;
+    if (board[y][x] !== value) {
+      changed = true;
+      break;
+    }
+  }
+  if (!changed) return false;
+  pushUndo();
+  clearUniqueCheck();
+  for (const [x, y] of cells) {
+    if (x < 0 || x >= N || y < 0 || y >= N) continue;
+    board[y][x] = value;
+  }
+  return true;
+}
+
 function toolInstruction(tool){
   const style = shapeOutline ? 'outline' : 'filled';
   const colour = paintValue ? 'black' : 'background';
@@ -403,6 +512,8 @@ function toolInstruction(tool){
     case 'select': return 'Select: drag to select a rectangle, then Copy, Paste or Clear Selected.';
     case 'square': return 'Square: drag to draw a ' + style + ' ' + colour + ' rectangle/square.';
     case 'circle': return 'Circle: drag to draw a ' + style + ' ' + colour + ' ellipse/circle.';
+    case 'triangle': return 'Triangle: click 3 points to draw a ' + style + ' ' + colour + ' triangle.';
+    case 'line': return 'Line: click 2 points to draw a ' + colour + ' line.';
     case 'fill': return 'Fill: click an area to flood-fill it with ' + colour + '.';
     default: return 'Draw: click or drag to paint ' + colour + ' cells.';
   }
@@ -430,6 +541,8 @@ function setToolMessage(message){
 function setTool(tool){
   currentTool = tool;
   dragState = null;
+  pendingPoints = [];
+  hoverCell = null;
   toolMessage = toolInstruction(tool);
   if (toolButtons.length) {
     toolButtons.forEach((btn) => {
@@ -443,6 +556,8 @@ function setTool(tool){
 function clearSelectionState(){
   selection = null;
   dragState = null;
+  pendingPoints = [];
+  hoverCell = null;
 }
 
 function updateUndoButton(){
@@ -467,6 +582,8 @@ function undoLastAction(){
   }
   board = undoStack.pop();
   dragState = null;
+  pendingPoints = [];
+  hoverCell = null;
   clearUniqueCheck();
   updateUndoButton();
   setToolMessage('Undid last action.');
@@ -720,6 +837,46 @@ canvas.addEventListener('mousedown', (e)=>{
   cursor.x = p.x;
   cursor.y = p.y;
 
+  if (currentTool === 'triangle') {
+    pendingPoints.push({ x: p.x, y: p.y });
+    hoverCell = { x: p.x, y: p.y };
+    if (pendingPoints.length < 3) {
+      setToolMessage('Triangle: point ' + pendingPoints.length + ' selected. Click point ' + (pendingPoints.length + 1) + '.');
+      draw();
+      e.preventDefault();
+      return;
+    }
+    const outline = shapeOutline;
+    const cells = getTriangleCells(pendingPoints[0], pendingPoints[1], pendingPoints[2], outline);
+    paintCells(cells, paintValue);
+    pendingPoints = [];
+    const style = outline ? 'outline ' : 'filled ';
+    const colour = paintValue ? 'black' : 'background';
+    setToolMessage('Drew ' + style + 'triangle (' + cells.length + ' cells, ' + colour + ').');
+    draw();
+    e.preventDefault();
+    return;
+  }
+
+  if (currentTool === 'line') {
+    pendingPoints.push({ x: p.x, y: p.y });
+    hoverCell = { x: p.x, y: p.y };
+    if (pendingPoints.length < 2) {
+      setToolMessage('Line: start point selected. Click end point.');
+      draw();
+      e.preventDefault();
+      return;
+    }
+    const cells = lineCells(pendingPoints[0].x, pendingPoints[0].y, pendingPoints[1].x, pendingPoints[1].y);
+    paintCells(cells, paintValue);
+    pendingPoints = [];
+    const colour = paintValue ? 'black' : 'background';
+    setToolMessage('Drew line (' + cells.length + ' cells, ' + colour + ').');
+    draw();
+    e.preventDefault();
+    return;
+  }
+
   if (currentTool === 'select') {
     selection = null;
     dragState = { tool: 'select', startX: p.x, startY: p.y, curX: p.x, curY: p.y };
@@ -784,8 +941,16 @@ function lineCells(x0, y0, x1, y1){
 }
 
 canvas.addEventListener('mousemove', (e)=>{
-  if (!dragState) return;
   const p = eventToCell(e, true);
+  if (!dragState) {
+    if (currentTool === 'triangle' || currentTool === 'line') {
+      if (!hoverCell || hoverCell.x !== p.x || hoverCell.y !== p.y) {
+        hoverCell = { x: p.x, y: p.y };
+        if (pendingPoints.length) draw();
+      }
+    }
+    return;
+  }
   if (dragState.tool === 'draw') {
     if (p.x !== dragState.lastX || p.y !== dragState.lastY) {
       const cells = lineCells(dragState.lastX, dragState.lastY, p.x, p.y);
@@ -816,6 +981,15 @@ window.addEventListener('mouseup', ()=>{
   finishDrag();
 });
 
+canvas.addEventListener('mouseleave', ()=>{
+  if (!dragState && (currentTool === 'triangle' || currentTool === 'line')) {
+    if (hoverCell) {
+      hoverCell = null;
+      if (pendingPoints.length) draw();
+    }
+  }
+});
+
 canvas.addEventListener('keydown', (e)=>{
   const key = e.key;
   const ctrl = e.ctrlKey || e.metaKey;
@@ -831,6 +1005,8 @@ canvas.addEventListener('keydown', (e)=>{
   } else if (key === 'Escape') {
     dragState = null;
     selection = null;
+    pendingPoints = [];
+    hoverCell = null;
     setToolMessage(toolInstruction(currentTool));
     e.preventDefault();
     draw();
@@ -898,6 +1074,8 @@ if (deselectBtn) {
   deselectBtn.addEventListener('click', () => {
     selection = null;
     dragState = null;
+    pendingPoints = [];
+    hoverCell = null;
     setToolMessage(toolInstruction(currentTool));
     draw();
     canvas.focus();

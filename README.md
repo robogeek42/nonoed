@@ -27,7 +27,9 @@ The toolbar below the main controls provides:
     (or flip the clipboard when nothing is selected).
 - **Square** — drag to draw a rectangular/square block.
 - **Circle** — drag to draw an ellipse/circle inside the dragged box.
-- **Outline shapes** — toggle Square/Circle between filled and outline drawing.
+- **Triangle** — click three points to draw a triangle between them.
+- **Line** — click two points to draw a line between them.
+- **Outline shapes** — toggle Square/Circle/Triangle between filled and outline drawing.
 - **Paint: Black / Background** — choose whether Draw, Square, Circle and Fill
   paint black filled cells or clear cells to the white background colour.
 - **Fill** — click an area to flood-fill the connected matching region with the
