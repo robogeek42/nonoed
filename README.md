@@ -10,6 +10,9 @@ Binary save format:
 
 Filename extension used by default: `.bin`
 
+Puzzle filenames use the `P<0001>` convention (for example `P0024.bin`), with
+the grid size stored inside the file and catalog rather than in the name.
+
 ### Drawing tools
 
 The toolbar below the main controls provides:

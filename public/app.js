@@ -1380,9 +1380,8 @@ async function refreshCatalogCount(){
 }
 
 function generatePuzzleFilename(){
-  const sizeValue = Number(N) || 10;
   const nextId = getNextPuzzleId();
-  return String(sizeValue) + String(nextId).padStart(4, '0') + '.bin';
+  return 'P' + String(nextId).padStart(4, '0') + '.bin';
 }
 
 function getNextPuzzleId(){
