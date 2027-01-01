@@ -186,44 +186,62 @@ app.post('/agon/sync', express.json(), (req, res) => {
   const convertedBinFiles = [];
   const unchangedDatFiles = [];
   const missingDatFiles = [];
+  const copiedRgb2Files = [];
+  const unchangedRgb2Files = [];
+  const missingRgb2Files = [];
 
   try {
     for (const entry of entries) {
       const datName = toAgonDatName(entry.filename);
+      const rgb2Name = datName.replace(/\.dat$/i, '.rgb2');
       const sourceDat = path.join(SAVES_DIR, datName);
       const targetDat = path.join(dataDir, datName);
-      let sourceBytes = null;
+      let datBytes = null;
       let converted = false;
 
       if (fs.existsSync(sourceDat)) {
-        sourceBytes = fs.readFileSync(sourceDat);
+        datBytes = fs.readFileSync(sourceDat);
       } else {
         const binName = datName.replace(/\.dat$/i, '.bin');
         const sourceBin = path.join(SAVES_DIR, binName);
         if (fs.existsSync(sourceBin)) {
-          sourceBytes = binBufferToAgon(fs.readFileSync(sourceBin));
+          datBytes = binBufferToAgon(fs.readFileSync(sourceBin));
           converted = true;
         }
       }
 
-      if (!sourceBytes) {
-        if (fs.existsSync(targetDat)) {
+      if (datBytes) {
+        const targetBytes = fs.existsSync(targetDat) ? fs.readFileSync(targetDat) : null;
+        if (targetBytes && targetBytes.equals(datBytes)) {
           unchangedDatFiles.push(datName);
         } else {
-          missingDatFiles.push(datName);
+          fs.writeFileSync(targetDat, datBytes);
+          copiedDatFiles.push(datName);
+          if (converted) convertedBinFiles.push(datName);
         }
-        continue;
-      }
-
-      const targetBytes = fs.existsSync(targetDat) ? fs.readFileSync(targetDat) : null;
-      if (targetBytes && targetBytes.equals(sourceBytes)) {
+      } else if (fs.existsSync(targetDat)) {
+        datBytes = fs.readFileSync(targetDat);
         unchangedDatFiles.push(datName);
+      } else {
+        missingDatFiles.push(datName);
+        missingRgb2Files.push(rgb2Name);
         continue;
       }
 
-      fs.writeFileSync(targetDat, sourceBytes);
-      copiedDatFiles.push(datName);
-      if (converted) convertedBinFiles.push(datName);
+      const rgb2Bytes = datBufferToRgb2(datBytes);
+      if (!rgb2Bytes) {
+        missingRgb2Files.push(rgb2Name);
+        continue;
+      }
+
+      const targetRgb2 = path.join(dataDir, rgb2Name);
+      const targetRgb2Bytes = fs.existsSync(targetRgb2) ? fs.readFileSync(targetRgb2) : null;
+      if (targetRgb2Bytes && targetRgb2Bytes.equals(rgb2Bytes)) {
+        unchangedRgb2Files.push(rgb2Name);
+      } else {
+        fs.writeFileSync(targetRgb2, rgb2Bytes);
+        copiedRgb2Files.push(rgb2Name);
+      }
     }
 
     const targetCatalog = path.join(dataDir, path.basename(catalogName));
@@ -242,7 +260,10 @@ app.post('/agon/sync', express.json(), (req, res) => {
       copiedDatFiles,
       convertedBinFiles,
       unchangedDatFiles,
-      missingDatFiles
+      missingDatFiles,
+      copiedRgb2Files,
+      unchangedRgb2Files,
+      missingRgb2Files
     });
   } catch (e) {
     res.status(500).json({ error: 'Agon sync failed: ' + e.message });
@@ -303,6 +324,27 @@ function binBufferToAgon(buffer) {
   return out;
 }
 
+// Convert Agon puzzle .dat (1 = filled, 2 = empty) to the RGB222 thumbnail
+// .rgb2 format used by the game for completed-puzzle previews. Mirrors
+// nonodat_to_rgb2.c: filled = 0x00, empty = 0xFF, scaled to match the game.
+function datBufferToRgb2(buffer) {
+  if (!buffer || buffer.length < 2) return null;
+  const gs = buffer[0];
+  if (gs < 1 || buffer.length < 1 + gs * gs) return null;
+  const scale = Math.max(1, Math.floor(40 / gs));
+  const size = gs * scale;
+  const out = Buffer.alloc(size * size);
+  let outIndex = 0;
+  for (let y = 0; y < size; y++) {
+    const ym = Math.floor(y / scale);
+    for (let x = 0; x < size; x++) {
+      const xm = Math.floor(x / scale);
+      out[outIndex++] = buffer[1 + ym * gs + xm] === 2 ? 0xFF : 0x00;
+    }
+  }
+  return out;
+}
+
 // binary save endpoint: POST /save?name=filename[&agon=1]
 app.post('/save', express.raw({ type: 'application/octet-stream', limit: '50mb' }), (req, res) => {
   const name = req.query.name || (req.body && req.body.name);
@@ -321,9 +363,17 @@ app.post('/save', express.raw({ type: 'application/octet-stream', limit: '50mb' 
       const baseName = path.basename(safe, path.extname(safe));
       const datName = baseName + '.dat';
       const datFile = path.join(SAVES_DIR, datName);
-      fs.writeFile(datFile, binBufferToAgon(req.body), (err2) => {
+      const datBytes = binBufferToAgon(req.body);
+      const rgb2Bytes = datBufferToRgb2(datBytes);
+      if (!rgb2Bytes) return res.status(500).json({ error: 'failed to generate Agon .rgb2' });
+      const rgb2Name = baseName + '.rgb2';
+      const rgb2File = path.join(SAVES_DIR, rgb2Name);
+      fs.writeFile(datFile, datBytes, (err2) => {
         if (err2) return res.status(500).json({ error: 'failed to save Agon .dat' });
-        res.json({ ok: true, file: safe, datFile: datName });
+        fs.writeFile(rgb2File, rgb2Bytes, (err3) => {
+          if (err3) return res.status(500).json({ error: 'failed to save Agon .rgb2' });
+          res.json({ ok: true, file: safe, datFile: datName, rgb2File: rgb2Name });
+        });
       });
     });
   } else {

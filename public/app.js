@@ -1492,7 +1492,10 @@ async function savePuzzle(filename, title, clue, alsoAgon, updateEntry){
   if (result.entry) loadedCatalogEntry = result.entry;
   setLoadedFileName(normalized);
   const verb = catalogBody.update ? 'Updated: ' : 'Saved: ';
-  alert(verb + normalized + (saveResult.datFile ? ' and ' + saveResult.datFile : ''));
+  let savedMessage = verb + normalized;
+  if (saveResult.datFile) savedMessage += ' and ' + saveResult.datFile;
+  if (saveResult.rgb2File) savedMessage += ' and ' + saveResult.rgb2File;
+  alert(savedMessage);
 }
 
 async function exportCatalog(name){
@@ -1531,8 +1534,16 @@ async function syncToAgon(){
   } else {
     lines.push('No .dat files needed updating.');
   }
+  if (result.copiedRgb2Files.length) {
+    lines.push('Copied/updated .rgb2 files (' + result.copiedRgb2Files.length + '): ' + result.copiedRgb2Files.join(', '));
+  } else {
+    lines.push('No .rgb2 files needed updating.');
+  }
   if (result.missingDatFiles.length) {
     lines.push('Missing .dat files (not found in saves or Agon): ' + result.missingDatFiles.join(', '));
+  }
+  if (result.missingRgb2Files && result.missingRgb2Files.length) {
+    lines.push('Missing .rgb2 files (could not generate): ' + result.missingRgb2Files.join(', '));
   }
   alert(lines.join('\n'));
 }
